@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=audiomux
+Comment=Battery, noise cancelling, equalizer and devices for Sony WH-CH720N headphones
+Exec=audiomux
+Icon=audiomux
+Categories=AudioVideo;Audio;Settings;
+Keywords=sony;headphones;headset;bluetooth;wh-ch720n;
+StartupWMClass=audiomux

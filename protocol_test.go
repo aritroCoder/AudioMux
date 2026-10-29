@@ -1,0 +1,325 @@
+package main
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"image"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const phone, laptop = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
+
+func unhex(s string) []byte {
+	b, err := hex.DecodeString(strings.ReplaceAll(s, " ", ""))
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func TestFraming(t *testing.T) {
+	// Matches the init packet captured from Sony's own app.
+	if got := frame(kindCmd1, 0, []byte{0, 0}); !bytes.Equal(got, unhex("3e0c0000000002000 00e3c")) {
+		t.Fatalf("init frame = %x", got)
+	}
+	tricky := []byte{0x3C, 0x3D, 0x3E, 0x00}
+	wire := frame(kindCmd2, 1, tricky)
+	if bytes.ContainsAny(wire[1:len(wire)-1], "\x3c\x3e") {
+		t.Fatal("unescaped delimiter inside frame")
+	}
+	var d deframer
+	if got := d.feed(append([]byte("junk"), wire[:5]...)); len(got) != 0 {
+		t.Fatal("partial frame decoded")
+	}
+	got := d.feed(append(slices.Clone(wire[5:]), frame(kindAck, 0, nil)...))
+	if len(got) != 2 || got[0].kind != kindCmd2 || got[0].seq != 1 || !bytes.Equal(got[0].payload, tricky) || got[1].kind != kindAck {
+		t.Fatalf("deframed %+v", got)
+	}
+	corrupt := slices.Clone(wire)
+	corrupt[len(corrupt)-2] ^= 1
+	if got := (&deframer{}).feed(corrupt); len(got) != 0 {
+		t.Fatal("corrupt frame accepted")
+	}
+}
+
+func TestValidation(t *testing.T) {
+	_, e1 := setNoise(0x17, "loud", 5, false)
+	_, e2 := setNoise(0x17, "ambient", 21, false)
+	_, e3 := setEQBands(0, []int{0, 0, 0, 0, 11})
+	_, e4 := switchPlayback("nope")
+	_, e5 := setEQPreset(7)
+	for i, err := range []error{e1, e2, e3, e4, e5} {
+		if err == nil {
+			t.Errorf("case %d accepted invalid input", i)
+		}
+	}
+	// Truncated/garbage notifications must never panic.
+	var s State
+	for n := range 40 {
+		s.apply(kindCmd2, append([]byte{0x37, 0x00, 0x05}, bytes.Repeat([]byte{0x41}, n)...))
+		s.apply(kindCmd2, append([]byte{0x07, 0x00, 0xFF}, bytes.Repeat([]byte{0x30}, n)...))
+		s.apply(kindCmd1, append([]byte{0x05, 0x01, 0xFF}, bytes.Repeat([]byte{0x41}, n)...))
+	}
+}
+
+// deviceList has the phone in slot 1, the laptop in laptopSlot (0 = not connected), and plays
+// from the device in slot playing.
+func deviceList(op, laptopSlot, playing byte) []byte {
+	out := []byte{op, 0x00, 2}
+	for _, d := range []struct {
+		mac  string
+		slot byte
+		name string
+	}{{phone, 1, "Pixel 8"}, {laptop, laptopSlot, "MacBook Air"}} {
+		out = append(append(append(out, d.mac...), d.slot, byte(len(d.name))), d.name...)
+	}
+	return append(out, playing)
+}
+
+// Init, noise, support and pairing replies were captured from a real WH-CH720N on firmware 1.1.4;
+// it ignores the 0x15 noise query and answers 0x17.
+var replies = map[string]msg{
+	string(msgInit.payload):        {kindCmd1, unhex("0100030010020000")},
+	string(msgModel.payload):       {kindCmd1, append([]byte{0x05, 0x01, 9}, "WH-CH720N"...)},
+	string(msgFirmware.payload):    {kindCmd1, append([]byte{0x05, 0x02, 5}, "1.1.4"...)},
+	string(msgBattery.payload):     {kindCmd1, []byte{0x23, 0x00, 0x50, 0x01}},
+	string(msgCodec.payload):       {kindCmd1, []byte{0x13, 0x02, 0x02}},
+	string(getNoise(0x17).payload): {kindCmd1, unhex("6717010100000c")},
+	string(msgEQ.payload):          {kindCmd1, []byte{0x57, 0x00, 0x10, 0x06, 12, 10, 10, 10, 10, 8}},
+	string(msgT2Support.payload):   {kindCmd2, unhex("070003300231ff4125")},
+	string(getDevices(0).payload):  {kindCmd2, deviceList(0x37, 0, 1)},
+	string(getPairing(0).payload):  {kindCmd2, unhex("33000000")},
+}
+
+func TestRealDeviceList(t *testing.T) {
+	var s State
+	s.apply(kindCmd2, unhex("37000646343a32383a39443a35373a36373a4334010652544b5f425434383a45463a31433a33323a35413a3335000c41726974726127732053323438303a41393a39373a34323a38313a453800104172697472612d50572d38333432313841433a30373a37353a31463a41343a4432000c50574d4b464333484a594a3344433a39373a42413a42353a42363a42300007464953484e414b41343a45323a38373a42443a39363a3041000e504f434f204d362050726f20354701"))
+	if len(s.Devices) != 6 || s.Devices[0] != (Device{"F4:28:9D:57:67:C4", "RTK_BT", true, true}) ||
+		s.Devices[1] != (Device{"48:EF:1C:32:5A:35", "Aritra's S24", false, false}) || s.Devices[5].Name != "POCO M6 Pro 5G" {
+		t.Fatalf("devices = %+v", s.Devices)
+	}
+}
+
+// fakeHeadset plays the headset's side of the link.
+type fakeHeadset struct {
+	mu             sync.Mutex
+	d              deframer
+	sent           [][]byte
+	acks, replied  int
+	seq, expectSeq byte
+	badSeq         int
+	inbox          chan []byte
+	pending        []byte
+}
+
+func (f *fakeHeadset) Write(data []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, p := range f.d.feed(data) {
+		if p.kind == kindAck {
+			f.acks++
+			continue
+		}
+		f.sent = append(f.sent, p.payload)
+		if p.seq != f.expectSeq { // host must reuse the seq number our last ACK handed out
+			f.badSeq++
+		}
+		f.expectSeq = 1 - p.seq
+		f.inbox <- frame(kindAck, 1-p.seq, nil)
+		if r, ok := replies[string(p.payload)]; ok {
+			f.replied++
+			f.pushLocked(r.kind, r.payload)
+		}
+	}
+	return len(data), nil
+}
+
+func (f *fakeHeadset) pushLocked(kind byte, payload []byte) {
+	f.inbox <- frame(kind, f.seq, payload)
+	f.seq ^= 1
+}
+
+func (f *fakeHeadset) push(kind byte, payload []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pushLocked(kind, payload)
+}
+
+func (f *fakeHeadset) Read(b []byte) (int, error) {
+	if len(f.pending) == 0 {
+		data, ok := <-f.inbox
+		if !ok || data == nil {
+			return 0, io.EOF
+		}
+		f.pending = data
+	}
+	n := copy(b, f.pending)
+	f.pending = f.pending[n:]
+	return n, nil
+}
+
+func (f *fakeHeadset) Close() error {
+	f.inbox <- nil
+	return nil
+}
+
+func (f *fakeHeadset) didSend(p []byte) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.sent, func(s []byte) bool { return bytes.Equal(s, p) })
+}
+
+func waitUntil(t *testing.T, fn func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if fn() {
+			return
+		}
+	}
+	t.Fatal("timed out")
+}
+
+func state(h *Headset) State {
+	b, _ := h.snapshotJSON()
+	var s State
+	json.Unmarshal(b, &s)
+	return s
+}
+
+func TestSession(t *testing.T) {
+	fake := &fakeHeadset{inbox: make(chan []byte, 256)}
+	openLink = func(string) (io.ReadWriteCloser, error) { return fake, nil }
+	h := newHeadset("AA:BB:CC:DD:EE:FF", false)
+	waitUntil(t, func() bool { return state(h).Status == "connected" })
+
+	s := state(h)
+	if s.Model != "WH-CH720N" || s.Firmware != "1.1.4" || s.Codec != "AAC" {
+		t.Errorf("info = %q %q %q", s.Model, s.Firmware, s.Codec)
+	}
+	if *s.Battery != (Battery{80, true}) || s.Noise == nil || *s.Noise != (Noise{"nc", false, 12}) {
+		t.Errorf("battery/noise = %+v %+v", s.Battery, s.Noise)
+	}
+	if s.EQ.Preset != 0x10 || s.EQ.Bass != 2 || !slices.Equal(s.EQ.Bands, []int{0, 0, 0, 0, -2}) {
+		t.Errorf("eq = %+v", s.EQ)
+	}
+	want := []Device{{phone, "Pixel 8", true, true}, {laptop, "MacBook Air", false, false}}
+	if !slices.Equal(s.Devices, want) || s.PairingMode {
+		t.Errorf("devices = %+v pairing = %v", s.Devices, s.PairingMode)
+	}
+	fake.mu.Lock()
+	if fake.acks != fake.replied || fake.badSeq != 0 {
+		t.Errorf("acks %d for %d replies, %d bad sequence numbers", fake.acks, fake.replied, fake.badSeq)
+	}
+	fake.mu.Unlock()
+
+	if err := h.command(cmdArgs{Action: "noise", Mode: "ambient", Level: 12, Voice: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !fake.didSend(unhex("68170101010 10c")) {
+		t.Error("noise command not sent")
+	}
+	if err := h.command(cmdArgs{Action: "device", Op: "connect", MAC: laptop}); err != nil {
+		t.Fatal(err)
+	}
+	if !fake.didSend(append([]byte{0x3C, 0x00, 0x01}, laptop...)) {
+		t.Error("device connect not sent")
+	}
+
+	fake.push(kindCmd2, append([]byte{0x3D, 0x01, 0x00}, laptop...)) // playback moved to the laptop
+	waitUntil(t, func() bool { return state(h).Devices[1].Playing })
+	if n := state(h).Notice; n == nil || n.Text != "Playback switched" {
+		t.Errorf("notice = %+v", n)
+	}
+
+	// Locked to the phone: when the laptop takes over, playback is switched back.
+	back, _ := switchPlayback(phone)
+	h.setLock(phone)
+	fake.push(kindCmd2, deviceList(0x39, 2, 1))
+	fake.push(kindCmd2, deviceList(0x39, 2, 2))
+	waitUntil(t, func() bool { return fake.didSend(back.payload) })
+	if err := h.command(cmdArgs{Action: "play_here", MAC: laptop}); err == nil {
+		t.Error("play_here to another device succeeded while locked")
+	}
+
+	fake.Close() // link drop ends the session
+	waitUntil(t, func() bool { return state(h).Status != "connected" })
+}
+
+func TestDisconnectWhileDialing(t *testing.T) {
+	fake := &fakeHeadset{inbox: make(chan []byte, 256)}
+	dialing, release := make(chan struct{}), make(chan struct{})
+	openLink = func(string) (io.ReadWriteCloser, error) { close(dialing); <-release; return fake, nil }
+	h := newHeadset("AA:BB:CC:DD:EE:FF", false)
+	<-dialing
+	h.disconnect()
+	close(release)
+	waitUntil(t, func() bool { return state(h).Status == "disconnected" })
+	if h.current() != nil || len(fake.inbox) != 1 { // only Close's EOF marker: nothing was sent
+		t.Error("link used after Disconnect")
+	}
+}
+
+func TestPopupOrigin(t *testing.T) {
+	work := image.Rect(0, 0, 1920, 1140) // a 1920×1200 screen with a 60 px taskbar along the bottom
+	size := image.Pt(475, 525)
+	for _, c := range []struct {
+		name   string
+		anchor image.Point
+		work   image.Rectangle
+		want   image.Point
+	}{
+		{"bottom taskbar, right corner", image.Pt(1700, 1170), work, image.Pt(1433, 603)},
+		{"bottom taskbar, middle", image.Pt(960, 1170), work, image.Pt(723, 603)},
+		{"top panel", image.Pt(1500, 14), image.Rect(0, 28, 1920, 1200), image.Pt(1263, 40)},
+		{"left taskbar", image.Pt(20, 600), image.Rect(48, 0, 1920, 1200), image.Pt(60, 63)},
+		{"second monitor to the left", image.Pt(-300, 1060), image.Rect(-1280, 0, 0, 1024), image.Pt(-537, 487)},
+		{"screen narrower than the popup", image.Pt(380, 590), image.Rect(0, 0, 400, 560), image.Pt(12, 23)},
+	} {
+		if got := popupOrigin(c.anchor, size, c.work); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestServerGuards(t *testing.T) {
+	srv := handler(&Headset{state: State{Status: "disconnected"}, wake: make(chan struct{}, 1)})
+	do := func(host, ctype, body string) int {
+		r := httptest.NewRequest("POST", "http://"+host+"/api/command", strings.NewReader(body))
+		r.Header.Set("Content-Type", ctype)
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		return w.Code
+	}
+	cases := []struct {
+		host, ctype, body string
+		want              int
+	}{
+		{"evil.example:8765", "application/json", `{"action":"disconnect"}`, http.StatusForbidden},
+		{"127.0.0.1:8765", "text/plain", `{"action":"disconnect"}`, http.StatusUnsupportedMediaType},
+		{"127.0.0.1:8765", "application/json", `{"action":"connect","address":"nope"}`, http.StatusBadRequest},
+		{"127.0.0.1:8765", "application/json", `{"action":"noise","level":1.5}`, http.StatusBadRequest},
+		{"127.0.0.1:8765", "application/json", `{"action":"theme","theme":"neon"}`, http.StatusBadRequest},
+		{"localhost:8765", "application/json", `{"action":"disconnect"}`, http.StatusOK},
+	}
+	for _, c := range cases {
+		if got := do(c.host, c.ctype, c.body); got != c.want {
+			t.Errorf("%s %s %s: got %d, want %d", c.host, c.ctype, c.body, got, c.want)
+		}
+	}
+}
+
+func TestIsAudio(t *testing.T) {
+	for cod, want := range map[uint32]bool{0x240404: true, 0x240414: true, 0x5A020C: false, 0x7A010C: false, 0: true} {
+		if isAudio(cod) != want {
+			t.Errorf("isAudio(%#x) = %v", cod, !want)
+		}
+	}
+}

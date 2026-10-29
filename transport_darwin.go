@@ -1,0 +1,250 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
+)
+
+// AppKit and IOBluetooth live on the main thread (IOBluetooth delivers its callbacks on the
+// main run loop), so the main goroutine keeps it and other goroutines post work to it.
+func init() { runtime.LockOSThread() }
+
+var (
+	sel           = objc.RegisterName
+	mainQueue     = make(chan func(), 64)
+	dispatchAsync func(queue, ctx, fn uintptr)
+	dispatchMainQ uintptr
+	drainMain     uintptr
+	delegateClass objc.Class
+	macLinks      sync.Map // delegate ID -> *macLink
+)
+
+func init() {
+	const fw = "/System/Library/Frameworks/"
+	sys, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err == nil {
+		_, err = purego.Dlopen(fw+"IOBluetooth.framework/IOBluetooth", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	}
+	if err == nil {
+		dispatchMainQ, err = purego.Dlsym(sys, "_dispatch_main_q") // what dispatch_get_main_queue() returns
+	}
+	if err != nil {
+		panic(err)
+	}
+	purego.RegisterLibFunc(&dispatchAsync, sys, "dispatch_async_f")
+	drainMain = purego.NewCallback(func(uintptr) {
+		for {
+			select {
+			case fn := <-mainQueue:
+				fn()
+			default:
+				return
+			}
+		}
+	})
+
+	delegateClass, err = objc.RegisterClass("AudiomuxRFCOMMDelegate", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+		{Cmd: sel("rfcommChannelOpenComplete:status:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, status int32) {
+			if l := linkFor(self); l != nil {
+				l.opened <- status
+			}
+		}},
+		{Cmd: sel("rfcommChannelData:data:length:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, data unsafe.Pointer, n uint64) {
+			if l := linkFor(self); l != nil {
+				l.deliver(slices.Clone(unsafe.Slice((*byte)(data), n)), false)
+			}
+		}},
+		{Cmd: sel("rfcommChannelClosed:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
+			if l := linkFor(self); l != nil {
+				l.deliver(nil, true)
+			}
+		}},
+	})
+	if err != nil {
+		panic(err)
+	}
+}
+
+// post runs fn on the main thread once the app's run loop gets to it.
+func post(fn func()) {
+	mainQueue <- fn
+	dispatchAsync(dispatchMainQ, 0, drainMain)
+}
+
+func onMain(fn func()) error {
+	done := make(chan struct{})
+	post(func() { fn(); close(done) })
+	select {
+	case <-done:
+		return nil
+	case <-time.After(15 * time.Second):
+		return errors.New("macOS Bluetooth did not respond")
+	}
+}
+
+func nsString(s string) objc.ID {
+	return objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), s)
+}
+
+func goString(id objc.ID) string {
+	if id == 0 {
+		return ""
+	}
+	return objc.Send[string](id, sel("UTF8String"))
+}
+
+func pairedDevices() ([]pairedDevice, error) {
+	var list []pairedDevice
+	err := onMain(func() {
+		arr := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("pairedDevices"))
+		for i := range objc.Send[uint64](arr, sel("count")) {
+			d := arr.Send(sel("objectAtIndex:"), i)
+			if !isAudio(objc.Send[uint32](d, sel("classOfDevice"))) {
+				continue
+			}
+			name, connected := goString(d.Send(sel("name"))), objc.Send[bool](d, sel("isConnected"))
+			if name == "" {
+				name = "Unknown"
+			}
+			addr := strings.ToUpper(strings.ReplaceAll(goString(d.Send(sel("addressString"))), "-", ":"))
+			list = append(list, pairedDevice{addr, name, &connected})
+		}
+	})
+	return list, err
+}
+
+// localAddress is this Mac's Bluetooth address, or "" if there's no controller.
+func localAddress() (addr string) {
+	onMain(func() {
+		if c := objc.ID(objc.GetClass("IOBluetoothHostController")).Send(sel("defaultController")); c != 0 {
+			addr = goString(c.Send(sel("addressAsString")))
+		}
+	})
+	return strings.ToUpper(strings.ReplaceAll(addr, "-", ":"))
+}
+
+type macLink struct {
+	channel, delegate objc.ID // only touched on the main thread
+	opened            chan int32
+
+	mu     sync.Mutex
+	buf    []byte
+	eof    bool
+	signal chan struct{}
+}
+
+func linkFor(delegate objc.ID) *macLink {
+	if l, ok := macLinks.Load(delegate); ok {
+		return l.(*macLink)
+	}
+	return nil
+}
+
+func (l *macLink) deliver(data []byte, eof bool) {
+	l.mu.Lock()
+	l.buf, l.eof = append(l.buf, data...), l.eof || eof
+	l.mu.Unlock()
+	poke(l.signal)
+}
+
+func (l *macLink) Read(b []byte) (int, error) {
+	for {
+		l.mu.Lock()
+		n, eof := copy(b, l.buf), l.eof
+		l.buf = l.buf[n:]
+		l.mu.Unlock()
+		if n > 0 {
+			return n, nil
+		}
+		if eof {
+			return 0, io.EOF
+		}
+		<-l.signal
+	}
+}
+
+func (l *macLink) Write(b []byte) (int, error) {
+	var status int32
+	if err := onMain(func() {
+		status = objc.Send[int32](l.channel, sel("writeSync:length:"), unsafe.Pointer(&b[0]), uint16(len(b)))
+	}); err != nil {
+		return 0, err
+	}
+	if status != 0 {
+		return 0, fmt.Errorf("RFCOMM write failed (0x%x)", uint32(status))
+	}
+	return len(b), nil
+}
+
+func (l *macLink) Close() error {
+	l.mu.Lock()
+	already := l.eof
+	l.eof = true
+	l.mu.Unlock()
+	poke(l.signal)
+	if !already {
+		go post(func() {
+			l.channel.Send(sel("closeChannel"))
+			macLinks.Delete(l.delegate)
+		})
+	}
+	return nil
+}
+
+func dial(address string) (io.ReadWriteCloser, error) {
+	l := &macLink{opened: make(chan int32, 1), signal: make(chan struct{}, 1)}
+	var err error
+	if e := onMain(func() { err = l.open(address) }); e != nil {
+		return nil, e
+	}
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case status := <-l.opened:
+		if status != 0 {
+			l.Close()
+			return nil, fmt.Errorf("headset refused the control connection (0x%x)", uint32(status))
+		}
+		return l, nil
+	case <-time.After(20 * time.Second):
+		l.Close()
+		return nil, errors.New("headset did not accept the control connection")
+	}
+}
+
+func (l *macLink) open(address string) error {
+	dev := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("deviceWithAddressString:"), nsString(strings.ReplaceAll(address, ":", "-")))
+	if dev == 0 {
+		return errors.New("headset is not paired with this Mac")
+	}
+	uuid := objc.ID(objc.GetClass("IOBluetoothSDPUUID")).Send(sel("uuidWithBytes:length:"), unsafe.Pointer(&serviceUUID[0]), uint32(len(serviceUUID)))
+	record := dev.Send(sel("getServiceRecordForUUID:"), uuid)
+	if record == 0 {
+		dev.Send(sel("performSDPQuery:"), objc.ID(0)) // refreshes the cached service list for the next retry
+		return errors.New("Sony control service not found yet; asking the headset and retrying")
+	}
+	var channelID uint8
+	if st := objc.Send[int32](record, sel("getRFCOMMChannelID:"), unsafe.Pointer(&channelID)); st != 0 {
+		return fmt.Errorf("could not read the RFCOMM channel (0x%x)", uint32(st))
+	}
+	l.delegate = objc.ID(delegateClass).Send(sel("new"))
+	macLinks.Store(l.delegate, l)
+	var channel objc.ID
+	if st := objc.Send[int32](dev, sel("openRFCOMMChannelAsync:withChannelID:delegate:"), unsafe.Pointer(&channel), channelID, l.delegate); st != 0 {
+		macLinks.Delete(l.delegate)
+		return fmt.Errorf("could not open RFCOMM channel (0x%x)", uint32(st))
+	}
+	l.channel = channel.Send(sel("retain"))
+	return nil
+}

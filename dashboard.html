@@ -1,0 +1,732 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>audiomux</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect width='1024' height='1024' rx='228' fill='%23f06a33'/%3E%3Cpath d='M296 600V512a216 216 0 0 1 432 0v88' fill='none' stroke='%23fff' stroke-width='68' stroke-linecap='round'/%3E%3Crect x='236' y='556' width='148' height='236' rx='66' fill='%23fff'/%3E%3Crect x='640' y='556' width='148' height='236' rx='66' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f4f4f1; --text: #1c1c1e; --muted: rgb(28 28 30 / .56); --faint: rgb(28 28 30 / .36);
+    --solid: #1c1c1e; --on-solid: #fff; --glass: rgb(255 255 255 / .58); --glass-2: rgb(255 255 255 / .85); --line: rgb(28 28 30 / .09);
+    --mint: #dcefe4; --mint-ink: #1d8a47; --peach: #fbe3d2; --peach-ink: #c4501d; --lav: #e6e2f7; --lav-ink: #5e4fc9;
+    --sky: #dbe9f5; --sky-ink: #2563a8; --sand: #f1eadb; --paper: #fff; --paper-line: #e6e6e2; --bad: #d93f36;
+    --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+    --display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    --mono: "Cascadia Mono", ui-monospace, "SF Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg); }
+  body { margin: 0; color: var(--text); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  svg { display: block; flex: none; }
+  /* ---------- shell: full-height sidebar + scrolling main ---------- */
+  .wrap { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 100vh; }
+  .wrap main { padding: 24px 28px 40px; }
+
+  /* ---------- shared controls ---------- */
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px; background: var(--paper); border: 1px solid var(--paper-line); font-size: 13px; font-weight: 560; white-space: nowrap; transition: background .15s; }
+  button.pill:hover { background: var(--glass-2); }
+  .pill.solid { background: var(--solid); color: var(--on-solid); border-color: transparent; }
+  .pill.icon { width: 34px; padding: 0; justify-content: center; }
+  .pill.sm { height: 30px; padding: 0 12px; font-size: 12.5px; }
+  .pill.sm.icon { width: 30px; padding: 0; }
+  .pill.glass { background: var(--glass); border-color: transparent; }
+  .pill.glass:hover { background: var(--glass-2); }
+  .pill.danger:hover { color: var(--bad); }
+  .pill:disabled { opacity: .4; cursor: default; }
+  .switch { appearance: none; margin: 0; width: 40px; height: 24px; border-radius: 12px; background: var(--glass-2); position: relative; cursor: pointer; flex: none; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--solid); transition: transform .2s cubic-bezier(.3,.7,.4,1), background .2s; }
+  .switch:checked { background: var(--solid); }
+  .switch:checked::after { transform: translateX(16px); background: var(--on-solid); }
+  .switch:disabled { opacity: .4; cursor: default; }
+
+  input.slider { appearance: none; -webkit-appearance: none; width: 170px; height: 22px; margin: 0; background: transparent; cursor: pointer; --p: 50%; }
+  input.slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--solid) var(--p), var(--glass-2) var(--p)); }
+  input.slider::-moz-range-track { height: 6px; border-radius: 3px; background: var(--glass-2); }
+  input.slider::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--solid); }
+  input.slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--solid); border: 3px solid var(--peach); }
+  input.slider::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: var(--solid); border: 3px solid var(--peach); }
+  input.slider:disabled { opacity: .4; cursor: default; }
+
+  .banner { display: none; gap: 10px; align-items: flex-start; margin-bottom: 14px; padding: 14px 18px; border-radius: 20px; background: color-mix(in srgb, var(--bad) 12%, var(--bg)); color: var(--text); font-size: 13.5px; }
+  .banner.show { display: flex; }
+  .banner svg { color: var(--bad); margin-top: 2px; }
+
+  /* ---------- sidebar ---------- */
+  .rail { position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 18px 16px; background: var(--sand); }
+  .brand { display: flex; align-items: center; gap: 10px; margin: 2px 6px 16px; font: 800 19px/1 var(--display); letter-spacing: -.03em; }
+  .brand svg { width: 28px; height: 28px; border-radius: 8px; }
+  .rail h3 { margin: 4px 8px 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .rail .spacer { flex: 1; }
+  .item { display: flex; align-items: center; border-radius: 16px; background: var(--glass); transition: background .15s; }
+  .item:hover { background: var(--glass-2); }
+  .item.on { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--solid); }
+  .item .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: inherit; text-align: left; }
+  .item .off { width: 34px; height: 34px; margin-right: 10px; border-radius: 11px; display: grid; place-items: center; background: var(--glass-2); color: var(--muted); transition: color .15s; }
+  .item .off:hover { color: var(--bad); }
+  .item .av { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--glass-2); flex: none; }
+  .item .tx { min-width: 0; }
+  .item b { display: block; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item small { display: block; font-size: 12px; color: var(--muted); }
+  .item.unsup:not(.on) { opacity: .55; }
+  .rail .none { margin: 4px 8px; font-size: 13px; color: var(--muted); }
+  .rail .ctl { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .rail .pill { height: 40px; border-radius: 14px; border: 0; justify-content: center; }
+  .rail .pill:not(.solid) { background: var(--glass-2); }
+  .rail .pill[aria-pressed="true"] { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--solid); }
+  .railhead { display: flex; align-items: center; justify-content: space-between; margin-right: 4px; }
+  .rail .railhead .pill { width: 28px; height: 28px; border-radius: 9px; background: none; color: var(--muted); }
+  .rail .railhead .pill:hover { background: var(--glass-2); color: var(--text); }
+  .rail .help { margin: 6px 8px 2px; font-size: 12.5px; color: var(--muted); }
+  .rail .help:empty { display: none; }
+  .tests { display: flex; gap: 6px; }
+  .tests .pill { flex: 1; padding: 0 10px; }
+  .tests .pill.live { background: var(--solid); color: var(--on-solid); }
+  .level { height: 8px; margin: 4px 2px 0; border-radius: 4px; background: var(--glass-2); overflow: hidden; }
+  .level i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--mint-ink); transition: width .08s linear; }
+  .unsup-pane { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 420px; padding: 28px; text-align: center; color: var(--muted); border: 1.5px dashed var(--paper-line); border-radius: 28px; }
+  .unsup-pane b { color: var(--text); font: 650 19px/1.3 var(--display); }
+  .settings { max-width: 640px; padding: 22px 26px 8px; border-radius: 28px; background: var(--paper); border: 1px solid var(--paper-line); }
+  .settings h2 { margin: 0 0 8px; font: 700 24px/1.2 var(--display); letter-spacing: -.02em; }
+  .settings .opt { margin: 0; padding: 16px 0; border-top: 1px solid var(--line); }
+  .settings .chips { margin: 0; flex-wrap: nowrap; }
+  @media (max-width: 760px) {
+    .wrap { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .rail { position: static; height: auto; }
+    .wrap main { padding: 20px 16px 32px; }
+  }
+
+  /* ---------- bento grid ---------- */
+  .grid {
+    display: grid; gap: 14px; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(150px, auto);
+    grid-template-areas: "batt sound sound info" "batt sound sound info" "eq eq multi multi" "dev dev dev dev";
+  }
+  @media (max-width: 1100px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "batt info" "sound sound" "eq eq" "multi multi" "dev dev"; }
+  }
+  @media (max-width: 560px) {
+    .grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "batt" "info" "sound" "eq" "multi" "dev"; }
+  }
+  .t { position: relative; overflow: hidden; border-radius: 28px; padding: 22px; min-width: 0; transition: opacity .25s, filter .25s; }
+  .t.off { opacity: .45; filter: saturate(.4); }
+  .t > h3 { margin: 0; font-size: 13px; font-weight: 620; color: var(--muted); }
+  .t .corner { position: absolute; right: 18px; top: 16px; display: flex; gap: 6px; }
+  .badge { width: 34px; height: 34px; border-radius: 12px; display: grid; place-items: center; background: var(--glass); }
+
+  .batt { grid-area: batt; background: var(--mint); display: flex; flex-direction: column; }
+  .info { grid-area: info; background: var(--paper); border: 1px solid var(--paper-line); }
+  .sound { grid-area: sound; background: var(--peach); }
+  .eq { grid-area: eq; background: var(--lav); }
+  .multi { grid-area: multi; background: var(--sky); }
+  .dev { grid-area: dev; background: var(--paper); border: 1px solid var(--paper-line); }
+
+  /* battery */
+  .num { font: 700 92px/0.9 var(--display); letter-spacing: -.06em; margin-top: 22px; font-variant-numeric: tabular-nums; }
+  .num small { font-size: 30px; letter-spacing: -.02em; margin-left: 2px; color: var(--muted); }
+  .num.none { color: var(--faint); font-size: 44px; letter-spacing: -.03em; }
+  .meter { margin-top: auto; height: 10px; border-radius: 5px; background: var(--glass); overflow: hidden; --c: var(--mint-ink); }
+  .meter.warn { --c: #d18a00; } .meter.bad { --c: var(--bad); }
+  .meter i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--c); transition: width .6s cubic-bezier(.3,.7,.4,1), background .3s; }
+  .batt .foot { padding-top: 14px; font-size: 12.5px; color: var(--muted); }
+  .batt .foot b { display: block; color: var(--text); font-size: 14px; font-weight: 650; }
+  .batt .charge { display: inline-flex; align-items: center; gap: 4px; color: var(--mint-ink); font-weight: 650; }
+
+  /* info */
+  .kv { display: grid; gap: 8px; margin-top: 14px; font-size: 13.5px; }
+  .kv div { display: flex; justify-content: space-between; gap: 12px; }
+  .kv span { color: var(--muted); }
+  .kv b { font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* sound */
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+  .mode { text-align: left; padding: 14px; border-radius: 18px; background: var(--glass); transition: background .15s, color .15s; }
+  .mode:hover { background: var(--glass-2); }
+  .mode b { display: block; font-size: 14px; font-weight: 650; }
+  .mode small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .mode svg { margin-bottom: 18px; color: var(--peach-ink); }
+  .mode.on { background: var(--solid); color: var(--on-solid); }
+  .mode.on small { color: inherit; opacity: .6; }
+  .mode.on svg { color: inherit; }
+  .opt { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 16px; font-size: 13.5px; }
+  .opt small { display: block; color: var(--muted); font-size: 12px; }
+  .opt b { font-variant-numeric: tabular-nums; }
+  .opt.disabled .lbl { opacity: .5; }
+
+  /* equalizer */
+  .bars { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); height: 150px; margin-top: 18px; }
+  .bars::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px dashed var(--line); }
+  .col { position: relative; border-radius: 14px; transition: background .15s; }
+  .col:hover::before { background: var(--glass-2); }
+  .col:focus-within::before { box-shadow: 0 0 0 2px var(--lav-ink); }
+  .col::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 36px; transform: translateX(-50%); border-radius: 12px; background: var(--glass); }
+  .col i { position: absolute; left: 50%; width: 36px; margin-left: -18px; border-radius: 12px; background: var(--lav-ink); transition: top .12s, height .12s; pointer-events: none; }
+  .col i.neg { opacity: .45; }
+  .col i.zero { opacity: .3; }
+  .col input { position: absolute; left: 50%; top: 50%; width: 150px; height: 56px; margin: 0; transform: translate(-50%, -50%) rotate(-90deg); opacity: 0; cursor: ns-resize; }
+  .eqlab { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; margin-top: 10px; }
+  .eqlab b { display: block; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .eqlab span { font-size: 11.5px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .chip { height: 28px; padding: 0 11px; border-radius: 999px; background: var(--glass); font-size: 12.5px; font-weight: 560; transition: background .15s; }
+  .chip:hover { background: var(--glass-2); }
+  .chip.on { background: var(--lav-ink); color: #fff; }
+
+  /* multipoint */
+  .multi .big { font: 700 52px/1 var(--display); letter-spacing: -.05em; margin-top: 12px; }
+  .multi .big small { font: 600 16px var(--font); letter-spacing: 0; color: var(--muted); margin-left: 6px; }
+  .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+  .slot { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border-radius: 14px; background: var(--glass); font-size: 13px; font-weight: 600; min-width: 0; }
+  .slot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slot.used { background: var(--glass-2); }
+  .slot.used svg { color: var(--sky-ink); }
+  .slot.free { color: var(--muted); font-weight: 500; border: 1.5px dashed var(--line); background: none; }
+
+  /* devices */
+  .devs { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .card { display: flex; flex-direction: column; gap: 3px; min-height: 150px; padding: 16px; border-radius: 20px; background: var(--bg); }
+  .card.on { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--solid); }
+  .card .head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .card .av { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--glass-2); color: var(--muted); }
+  .card .nm { font-weight: 650; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card code { font: 11.5px var(--mono); color: var(--faint); }
+  .card .me { margin-left: auto; flex: none; padding: 3px 9px; border-radius: 999px; background: var(--lav); color: var(--lav-ink); font-size: 11.5px; font-weight: 650; }
+  .card .st { font-size: 12.5px; font-weight: 620; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .card .st.ok { color: var(--mint-ink); }
+  .card .st.play { color: var(--lav-ink); }
+  .card .acts { display: flex; gap: 6px; margin-top: auto; padding-top: 12px; flex-wrap: wrap; }
+  .card .acts .pill { height: 30px; padding: 0 12px; font-size: 12.5px; background: var(--glass-2); border: 0; }
+  .card .acts .pill.solid { background: var(--solid); }
+  .card .acts .forget { margin-left: auto; width: 30px; padding: 0; justify-content: center; background: none !important; color: var(--faint); }
+  .card .acts .forget:hover { color: var(--bad); }
+  .eqbars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+  .eqbars i { width: 2.5px; background: currentColor; border-radius: 2px; animation: bar .9s ease-in-out infinite alternate; }
+  .eqbars i:nth-child(2) { animation-delay: -.3s; } .eqbars i:nth-child(3) { animation-delay: -.6s; }
+  @keyframes bar { from { height: 3px; } to { height: 11px; } }
+  .empty { grid-column: 1 / -1; padding: 28px; text-align: center; color: var(--muted); border: 1.5px dashed var(--paper-line); border-radius: 20px; }
+  .pairing { display: none; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 14px 12px 16px; border-radius: 18px; background: var(--lav); font-size: 13.5px; }
+  .pairing.show { display: flex; }
+  .pairing p { margin: 0; flex: 1; }
+  .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--lav-ink); flex: none; animation: ring 1.4s ease-out infinite; }
+  @keyframes ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lav-ink) 50%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+
+  #toast { position: fixed; left: 50%; bottom: 24px; z-index: 10; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; padding: 11px 18px; border-radius: 999px; background: var(--solid); color: var(--on-solid); font-size: 13.5px; font-weight: 560; box-shadow: 0 12px 30px rgb(0 0 0 / .25); transition: opacity .2s, transform .2s; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.err { background: var(--bad); color: #fff; }
+  /* a control whose command is still waiting on the headset */
+  .pending, .col:has(.pending)::before, .col:has(.pending) i { animation: pend .6s ease-in-out infinite alternate; pointer-events: none; }
+  @keyframes pend { to { opacity: .35; } }
+  body.busy { cursor: progress; }
+
+  /* ---------- tray popup (?tray): header, battery / sound / multipoint tiles, footer ---------- */
+  .trayhead, .trayfoot, .narrow { display: none; }
+  body.tray { display: flex; flex-direction: column; min-height: 100vh; overflow: hidden; background: var(--sand); }
+  .tray .wide, .tray .rail, .tray .banner, .tray #unsup, .tray .info, .tray .eq, .tray .dev, .tray .t .corner, .tray .opt small, .tray .mode small, .tray .batt .foot small { display: none !important; }
+  .tray .narrow { display: inline; }
+  .tray .trayhead { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px 16px; }
+  .trayhead > svg { width: 34px; height: 34px; border-radius: 10px; }
+  .trayhead .tx { flex: 1; min-width: 0; }
+  .trayhead b { display: block; font-weight: 680; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trayhead small { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .trayhead small span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trayhead .pill { background: var(--glass-2); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
+  .dot.connected { background: var(--mint-ink); } .dot.connecting { background: #d18a00; }
+  .tray .wrap { display: block; min-height: 0; }
+  .tray .wrap main { padding: 0 12px 12px; }
+  .tray .grid { gap: 8px; grid-template-columns: 1fr 1fr; grid-auto-rows: auto; grid-template-areas: "batt sound" "multi sound"; }
+  .tray .t { border-radius: 18px; padding: 12px 13px; }
+  .tray .t > h3 { font-size: 11.5px; }
+  .tray .num { font-size: 44px; margin-top: 10px; } .tray .num small { font-size: 17px; } .tray .num.none { font-size: 22px; }
+  .tray .meter { height: 7px; margin-top: 12px; }
+  .tray .batt .foot { padding-top: 8px; font-size: 11.5px; } .tray .batt .foot b { font-size: 12px; }
+  .tray .modes { grid-template-columns: 1fr; gap: 6px; margin-top: 10px; }
+  .tray .mode { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 12px; }
+  .tray .mode svg { margin: 0; width: 15px; height: 15px; }
+  .tray .mode b { font-size: 12.5px; }
+  .tray .opt { flex-wrap: wrap; gap: 8px; margin-top: 12px; font-size: 12px; }
+  .tray input.slider { width: 100%; }
+  .tray .multi .big { font-size: 30px; margin-top: 8px; } .tray .multi .big small { font-size: 12px; margin-left: 4px; }
+  .tray .slots { grid-template-columns: 1fr; gap: 6px; margin-top: 10px; }
+  .tray .slot { height: 30px; padding: 0 9px; border-radius: 10px; font-size: 12px; }
+  .slot .eqbars { margin-left: auto; color: var(--lav-ink); }
+  .tray .trayfoot { display: flex; align-items: center; gap: 6px; margin-top: auto; padding: 10px 12px; background: var(--glass); border-top: 1px solid var(--line); }
+  .trayfoot .pill { height: 30px; padding: 0 12px; border: 0; background: none; font-size: 12.5px; }
+  .trayfoot .pill.solid { background: var(--solid); }
+  .trayfoot .pill.icon { width: 30px; padding: 0; }
+  .trayfoot .spacer { flex: 1; }
+  #trayPower span { display: none; }
+  #trayPower.armed { width: auto; padding: 0 12px; background: var(--bad); color: #fff; }
+  #trayPower.armed span { display: inline; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .pending { opacity: .5; } }
+</style>
+<!-- The theme setting forces these on or off through their media attributes; see applyTheme. -->
+<style id="darkCSS" media="(prefers-color-scheme: dark)">
+  :root {
+    --bg: #0f0f11; --text: #f2f2f0; --muted: rgb(242 242 240 / .58); --faint: rgb(242 242 240 / .34);
+    --solid: #f2f2f0; --on-solid: #121214; --glass: rgb(255 255 255 / .06); --glass-2: rgb(255 255 255 / .13); --line: rgb(255 255 255 / .08);
+    --mint: #13281d; --mint-ink: #62d593; --peach: #2c1d14; --peach-ink: #ff9f6e; --lav: #1d1a35; --lav-ink: #a99cff;
+    --sky: #13222f; --sky-ink: #74b4ef; --sand: #26221a; --paper: #18181b; --paper-line: #26262a; --bad: #ff6b62;
+  }
+  .chip.on { color: #120f26; }
+</style>
+<style id="lightCSS" media="(prefers-color-scheme: light)">
+  .card .av { background: #eaeae6; } .card.on .av { background: var(--lav); color: var(--lav-ink); }
+  .card .acts .pill:not(.solid) { background: #eaeae6; } .card .acts .pill:not(.solid):hover { background: #e0e0db; }
+</style>
+</head>
+<body>
+<header class="trayhead">
+  <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" fill="#f06a33"/><path d="M296 600V512a216 216 0 0 1 432 0v88" fill="none" stroke="#fff" stroke-width="68" stroke-linecap="round"/><rect x="236" y="556" width="148" height="236" rx="66" fill="#fff"/><rect x="640" y="556" width="148" height="236" rx="66" fill="#fff"/></svg>
+  <div class="tx"><b id="trayName">audiomux</b><small role="status"><span class="dot" id="trayDot"></span><span id="traySub">Not connected</span></small></div>
+  <button class="pill sm icon" id="trayOpen" title="Open audiomux" aria-label="Open audiomux"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4 10 14M18 13v6H5V6h6"/></svg></button>
+</header>
+<div class="wrap">
+  <aside class="rail" aria-label="Headsets">
+    <h1 class="brand"><svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" fill="#f06a33"/><path d="M296 600V512a216 216 0 0 1 432 0v88" fill="none" stroke="#fff" stroke-width="68" stroke-linecap="round"/><rect x="236" y="556" width="148" height="236" rx="66" fill="#fff"/><rect x="640" y="556" width="148" height="236" rx="66" fill="#fff"/></svg>audiomux</h1>
+    <div class="railhead">
+      <h3 id="railTitle">Headsets</h3>
+      <button class="pill icon" id="rescan" title="Reload list" aria-label="Reload paired devices"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg></button>
+    </div>
+    <div id="paired" role="group" aria-labelledby="railTitle"></div>
+    <div class="spacer"></div>
+    <h3>Test</h3>
+    <div class="tests">
+      <button class="pill" id="testAudio" title="Plays a tone on the left, then the right, then both"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg><span>Test audio</span></button>
+      <button class="pill" id="testMic" hidden title="Shows your microphone level for a few seconds"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Test mic</span></button>
+    </div>
+    <div class="level" id="micLevel" hidden aria-hidden="true"><i></i></div>
+    <p class="help" id="testHint"></p>
+    <div class="ctl">
+      <button class="pill solid" id="connectBtn">Connect</button>
+      <button class="pill" id="settingsBtn" aria-pressed="false"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
+    </div>
+    <p class="help" id="help"></p>
+  </aside>
+
+  <main>
+  <div class="banner" id="banner" role="alert"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg><span id="bannerText"></span></div>
+
+  <section class="unsup-pane" id="unsup" hidden>
+    <b><span id="unsupName"></span> isn't supported</b>
+    <span>Only the WH-CH720N is supported in this version. Pick it from the list to see its controls.</span>
+  </section>
+
+  <section class="settings" id="settings" hidden aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">Settings</h2>
+    <div class="opt"><label class="lbl" for="boot">Start when the computer starts<small>Opens in the background when you sign in, ready in the tray</small></label><input type="checkbox" class="switch" id="boot"></div>
+    <div class="opt"><label class="lbl" for="autoRe">Auto-reconnect<small>Reconnect automatically when the link drops</small></label><input type="checkbox" class="switch" id="autoRe"></div>
+    <div class="opt"><span class="lbl" id="themeTitle">Appearance<small>System follows your computer's light or dark mode</small></span>
+      <div class="chips" id="theme" role="group" aria-labelledby="themeTitle">
+        <button class="chip" data-theme="" aria-pressed="true">System</button><button class="chip" data-theme="light" aria-pressed="false">Light</button><button class="chip" data-theme="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="grid" id="controls">
+    <section class="t batt needs-link" aria-label="Battery">
+      <h3>Battery</h3>
+      <div class="num" id="batt">–</div>
+      <div class="meter" aria-hidden="true"><i id="meterFill"></i></div>
+      <div class="foot" id="battFoot">Waiting for the headset</div>
+    </section>
+
+    <section class="t sound needs-link" aria-labelledby="soundTitle">
+      <h3 id="soundTitle">Sound</h3>
+      <div class="corner"><span class="badge"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></span></div>
+      <div class="modes" id="modes">
+        <button class="mode" data-mode="nc" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 5 6v5c0 4.4 2.9 8 7 10 4.1-2 7-5.6 7-10V6z"/></svg><b>Noise cancelling</b><small>Block out the room</small></button>
+        <button class="mode" data-mode="ambient" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg><b>Ambient</b><small>Hear around you</small></button>
+        <button class="mode" data-mode="off" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M8.5 12h7"/></svg><b>Off</b><small>Plain listening</small></button>
+      </div>
+      <div class="opt" id="ambRow"><label class="lbl" for="ambLevel"><span class="wide">Ambient sound level · </span><span class="narrow">Level </span><b id="ambVal">–</b><span class="wide"> / 20</span><small id="ambHint">Only applies in Ambient mode</small></label><input type="range" class="slider" id="ambLevel" min="1" max="20"></div>
+      <div class="opt" id="voiceRow"><label class="lbl" for="voice">Focus on voice<small>Let voices through, keep the rest down</small></label><input type="checkbox" class="switch" id="voice"></div>
+    </section>
+
+    <section class="t info needs-link" aria-label="Headset details">
+      <h3>Headset</h3>
+      <div class="kv">
+        <div><span>Firmware</span><b id="fw">–</b></div>
+        <div><span>Codec</span><b id="codec">–</b></div>
+        <div><span>Playing from</span><b id="source">–</b></div>
+      </div>
+    </section>
+
+    <section class="t eq needs-link" aria-labelledby="eqTitle">
+      <h3 id="eqTitle">Equalizer</h3>
+      <div class="corner"><span class="badge"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 20V10M12 20V4M18 20v-7"/></svg></span></div>
+      <div class="bars" id="bars"></div>
+      <div class="eqlab" id="eqLabels"></div>
+      <div class="chips" id="presets" role="group" aria-label="Equalizer presets"></div>
+    </section>
+
+    <section class="t multi needs-link" aria-labelledby="multiTitle">
+      <h3 id="multiTitle">Multipoint</h3>
+      <div class="big" id="slotCount">–<small>of 2 slots in use</small></div>
+      <div class="slots" id="slots"></div>
+    </section>
+
+    <section class="t dev needs-link" aria-labelledby="devTitle">
+      <h3 id="devTitle">Devices on this headset</h3>
+      <div class="corner">
+        <button class="pill sm" id="pairBtn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Pair new device</button>
+        <button class="pill sm icon" id="refreshBtn" title="Refresh" aria-label="Refresh"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg></button>
+      </div>
+      <div class="pairing" id="pairing" role="status">
+        <span class="pulse"></span>
+        <p>The headset is discoverable. Open Bluetooth settings on the new device and pick it from the list.</p>
+        <button class="pill sm" id="stopPair">Stop</button>
+      </div>
+      <ul class="devs" id="devices"></ul>
+    </section>
+  </div>
+  </main>
+</div>
+<footer class="trayfoot">
+  <button class="pill solid" id="trayMain" hidden></button>
+  <span class="spacer"></span>
+  <button class="pill icon" id="trayPower" title="Turn the headset off" aria-label="Turn the headset off"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>Turn off?</span></button>
+  <button class="pill" id="trayQuit" title="Quit audiomux">Quit</button>
+</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+const TRAY = new URLSearchParams(location.search).has("tray"); // the tray icon's popup loads /?tray
+document.body.classList.toggle("tray", TRAY);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const PRESETS = [[0, "Off"], [16, "Bright"], [17, "Excited"], [18, "Mellow"], [19, "Relaxed"], [20, "Vocal"], [21, "Treble Boost"], [22, "Bass Boost"], [23, "Speech"], [160, "Manual"], [161, "Custom 1"], [162, "Custom 2"]];
+const BANDS = ["Clear Bass", "400 Hz", "1 kHz", "2.5 kHz", "6.3 kHz", "16 kHz"];
+// Sony's rated playback for the WH-CH720N: 35 h with noise cancelling, 50 h without.
+const RATED_HOURS = {nc: 35, ambient: 35, off: 50};
+const svg = (d, s = 17) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICONS = {
+  phone: svg('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
+  laptop: svg('<rect x="4" y="5" width="16" height="10.5" rx="1.5"/><path d="M2 19h20"/>'),
+  tablet: svg('<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
+  trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', 15),
+  headset: svg('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/>'),
+  power: svg('<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>', 16),
+};
+const kindOf = (name) => /pad|tab/i.test(name) ? "tablet" : /phone|pixel|galaxy|\b[sa]\d{2}\b|sm-|android|oneplus|redmi|xiaomi|poco|moto|nothing/i.test(name) ? "phone" : "laptop";
+const same = (a, b) => !!a && !!b && a.toUpperCase() === b.toUpperCase();
+// The paired name can be renamed by the user, so also trust the model the headset itself reported.
+const supported = (d) => /WH-CH720N/i.test(d.name) || (same(d.address, S.address) && /WH-CH720N/i.test(S.model || ""));
+let S = {}, lastNotice = null, toastTimer, paired = [], pairedErr = "", picked = "", railHTML = "", devHTML = "", settingsOpen = false;
+
+const THEMES = {"": ["(prefers-color-scheme: dark)", "(prefers-color-scheme: light)", "light dark"], light: ["not all", "all", "light"], dark: ["all", "not all", "dark"]};
+function applyTheme(t) {
+  const [dark, light, scheme] = THEMES[t] || THEMES[""];
+  if ($("#darkCSS").media === dark) return;
+  $("#darkCSS").media = dark; $("#lightCSS").media = light;
+  document.documentElement.style.colorScheme = scheme;
+}
+
+function toast(text, err) {
+  const t = $("#toast");
+  t.textContent = text; t.className = "show" + (err ? " err" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "", 3200);
+}
+
+// The control that started the current command pulses until the headset has answered.
+let lastTarget, inflight = 0;
+const remember = (e) => lastTarget = e.target.closest?.("button, input, label");
+document.addEventListener("pointerdown", remember, true);
+document.addEventListener("keydown", remember, true);
+
+async function api(action, args = {}) {
+  const el = lastTarget;
+  el?.classList.add("pending");
+  document.body.classList.toggle("busy", ++inflight > 0);
+  try {
+    const r = await fetch("/api/command", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action, ...args})});
+    const j = await r.json();
+    if (!r.ok) toast(j.error || "Something went wrong", true);
+    return r.ok;
+  } catch { toast("The headset app isn't running", true); return false; }
+  finally {
+    await poll();
+    el?.classList.remove("pending");
+    document.body.classList.toggle("busy", --inflight > 0);
+    setTimeout(poll, 400); // the headset's reply can land just after its ACK
+  }
+}
+
+async function loadPaired() {
+  try {
+    const r = await fetch("/api/paired"); const list = await r.json();
+    if (!r.ok) throw new Error(list.error);
+    paired = list; pairedErr = "";
+  } catch (e) { paired = []; pairedErr = e.message || "Couldn't list devices"; }
+  if (S.address && !paired.some((d) => same(d.address, S.address))) paired.unshift({address: S.address, name: S.model || S.address});
+  const sony = (d) => /sony|wh-|wf-|linkbuds|ult/i.test(d.name);
+  paired.sort((a, b) => supported(b) - supported(a) || sony(b) - sony(a) || a.name.localeCompare(b.name));
+  if (!paired.some((d) => same(d.address, picked)))
+    picked = (paired.find((d) => same(d.address, S.address)) || paired.find(supported) || paired[0])?.address || "";
+  render();
+}
+
+function renderRail(st) {
+  const html = paired.length ? paired.map((d) => {
+    const sup = supported(d), on = same(d.address, picked), live = same(d.address, S.address) && st === "connected";
+    const sub = !sup ? "Not supported" : !same(d.address, S.address) ? "Not connected"
+      : {connected: "Connected" + (S.battery ? ` · ${S.battery.level}%` : ""), connecting: "Connecting…", disconnected: "Not connected"}[st];
+    const name = esc(d.name || d.address);
+    return `<div class="item${on ? " on" : ""}${sup ? "" : " unsup"}">
+      <button class="pick" data-addr="${esc(d.address)}" aria-pressed="${on}"><span class="av">${ICONS.headset}</span><span class="tx"><b>${name}</b><small>${sub}</small></span></button>
+      ${live ? `<button class="off" data-power title="Turn off the headset" aria-label="Turn off ${name}">${ICONS.power}</button>` : ""}</div>`;
+  }).join("") : `<p class="none">${esc(pairedErr || "No paired headsets found")}</p>`;
+  if (html !== railHTML) $("#paired").innerHTML = railHTML = html; // rebuilding every poll would steal keyboard focus
+}
+
+function setVal(el, v) { if (document.activeElement !== el && el.value != v) el.value = v; }
+const fill = (el) => el.style.setProperty("--p", ((el.value - el.min) / (el.max - el.min)) * 100 + "%");
+const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v);
+
+function drawEq() {
+  BANDS.forEach((_, i) => {
+    const v = Number($("#band" + i).value), bar = $("#bar" + i), h = Math.abs(v) / 10 * 50; // % of the column
+    bar.className = v > 0 ? "" : v < 0 ? "neg" : "zero";
+    bar.style.height = v ? `max(${h}%, 10px)` : "8px";
+    bar.style.top = v > 0 ? `min(${50 - h}%, calc(50% - 10px))` : v < 0 ? "50%" : "calc(50% - 4px)";
+    $("#bandOut" + i).textContent = signed(v);
+  });
+}
+
+function render() {
+  const st = S.status || "disconnected", on = st === "connected";
+  $$(".needs-link").forEach((c) => { c.classList.toggle("off", !on); c.inert = !on; });
+  renderRail(st);
+  const cur = paired.find((d) => same(d.address, picked)), ok = TRAY || !cur || supported(cur);
+  $("#controls").hidden = !ok || settingsOpen;
+  $("#unsup").hidden = ok || settingsOpen;
+  $("#settings").hidden = !settingsOpen;
+  $("#settingsBtn").setAttribute("aria-pressed", settingsOpen);
+  if (S.theme != null) applyTheme(S.theme); // missing while the app is unreachable: keep the last one
+  $$("#theme .chip").forEach((x) => { const sel = x.dataset.theme === (S.theme || ""); x.classList.toggle("on", sel); x.setAttribute("aria-pressed", sel); });
+  $("#unsupName").textContent = cur?.name || "";
+  const busy = same(picked, S.address) && st !== "disconnected" && S.enabled;
+  $("#connectBtn").textContent = busy ? "Disconnect" : "Connect";
+  $("#connectBtn").classList.toggle("solid", !busy);
+  $("#connectBtn").disabled = !busy && !(cur && ok);
+  $("#autoRe").checked = !!S.auto_reconnect;
+  $("#banner").classList.toggle("show", !!S.error);
+  $("#bannerText").textContent = S.error || "";
+  $("#help").hidden = !ok;
+  $("#help").textContent = on ? `Controlling ${S.model || "the headset"} at ${S.address}.`
+    : st === "connecting" ? "Opening the control channel to your headset…"
+    : S.address ? "Turn the headset on and keep it nearby, then press Connect."
+    : "Pair the headset in your computer's Bluetooth settings, choose it here, then press Connect.";
+
+  const b = on && S.battery, n = (on && S.noise) || {mode: "", level: 10, voice: false};
+  $("#batt").innerHTML = b ? `${b.level}<small>%</small>` : "Offline";
+  $("#batt").classList.toggle("none", !b);
+  $(".meter").className = "meter " + (!b || b.level > 50 ? "" : b.level > 20 ? "warn" : "bad");
+  $("#meterFill").style.width = (b ? b.level : 0) + "%";
+  $("#battFoot").innerHTML = !b ? (st === "connecting" ? "Connecting…" : "Not connected")
+    : b.charging ? '<span class="charge"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Charging</span>'
+    : `<b>About ${Math.round(b.level / 100 * (RATED_HOURS[n.mode] || 35))} h left</b><small>Estimated from Sony's rating</small>`;
+  $("#codec").textContent = S.codec || "–";
+  $("#fw").textContent = S.firmware || "–";
+  $("#source").textContent = S.devices?.find((d) => d.playing)?.name || "Nothing playing";
+
+  const amb = n.mode === "ambient";
+  $$("#modes .mode").forEach((x) => { const sel = x.dataset.mode === n.mode; x.classList.toggle("on", sel); x.setAttribute("aria-pressed", sel); });
+  $("#ambRow").classList.toggle("disabled", !amb);
+  $("#voiceRow").classList.toggle("disabled", !amb);
+  $("#ambHint").hidden = amb;
+  $("#ambLevel").disabled = $("#voice").disabled = !amb;
+  setVal($("#ambLevel"), n.level || 1);
+  fill($("#ambLevel"));
+  $("#ambVal").textContent = $("#ambLevel").value;
+  $("#voice").checked = !!n.voice;
+
+  const eq = S.eq;
+  $$("#presets .chip").forEach((x) => { const sel = !!eq && Number(x.dataset.preset) === eq.preset; x.classList.toggle("on", sel); x.setAttribute("aria-pressed", sel); });
+  if (eq) [eq.bass, ...eq.bands].forEach((v, i) => setVal($("#band" + i), v));
+  drawEq();
+
+  const devs = S.devices, used = devs ? devs.filter((d) => d.connected) : [];
+  $("#slotCount").innerHTML = `${devs ? used.length : "–"}<small>of 2 slots in use</small>`;
+  $("#slots").innerHTML = [0, 1].map((i) => used[i]
+    ? `<div class="slot used">${ICONS[same(used[i].mac, S.local) ? "laptop" : kindOf(used[i].name)]}<span>${esc(same(used[i].mac, S.local) ? "This computer" : used[i].name || "Unnamed device")}</span>${used[i].playing ? '<span class="eqbars" title="Playing"><i></i><i></i><i></i></span>' : ""}</div>`
+    : '<div class="slot free"><span>Free slot</span></div>').join("");
+
+  $("#trayName").textContent = S.model || cur?.name || "audiomux";
+  $("#trayDot").className = "dot " + st;
+  $("#traySub").textContent = on ? ["Connected", S.codec].filter(Boolean).join(" · ") : st === "connecting" ? "Connecting…"
+    : S.error || (S.address ? "Not connected" : "Open audiomux to pick your headset");
+  const here = on && devs?.find((d) => same(d.mac, S.local));
+  const [label, act] = st === "disconnected" && S.address ? ["Connect", "connect"] : here?.connected && !here.playing ? ["Play here", "play_here"] : [];
+  const lockedAway = !!S.lock && !same(S.lock, S.local);
+  Object.assign($("#trayMain"), {hidden: !label, textContent: label || "", disabled: act === "play_here" && lockedAway,
+    title: act === "play_here" && lockedAway ? "Playback is locked to another device" : ""}).dataset.act = act || "";
+  $("#trayPower").hidden = !on;
+
+  $("#pairing").classList.toggle("show", !!S.pairing_mode);
+  $("#pairBtn").hidden = !!S.pairing_mode;
+  const devHTMLNow = S.no_device_list ? '<li class="empty">This headset doesn\'t share its device list.</li>'
+    : !devs ? '<li class="empty">Waiting for the headset…</li>'
+    : !devs.length ? '<li class="empty">No devices reported yet.</li>'
+    : [...devs].sort((a, b) => same(b.mac, S.local) - same(a.mac, S.local)).map((d) => {
+      const locked = d.mac === S.lock, tag = locked ? " · Locked" : "";
+      const status = d.playing ? `<span class="st play"><span class="eqbars"><i></i><i></i><i></i></span>Playing${tag}</span>`
+        : d.connected ? `<span class="st ok">● Connected${tag}</span>` : `<span class="st">Not connected${tag}</span>`;
+      const mac = esc(d.mac), name = esc(d.name || "Unnamed device"), me = same(d.mac, S.local);
+      return `<li class="card ${d.connected ? "on" : ""}">
+        <div class="head"><span class="av">${ICONS[me ? "laptop" : kindOf(d.name)]}</span><div style="min-width:0"><div class="nm">${name}</div><code>${mac}</code></div>${me ? '<span class="me">This computer</span>' : ""}</div>
+        ${status}
+        <div class="acts">
+          ${d.connected && !d.playing ? `<button class="pill solid" data-act="play_here" data-mac="${mac}"${S.lock && !locked ? ' disabled title="Playback is locked to another device. Unlock it first."' : ""}>Play here</button>` : ""}
+          ${locked ? '<button class="pill" data-act="lock" data-mac="" title="Let other devices take over playback again">Unlock</button>'
+            : d.playing ? `<button class="pill" data-act="lock" data-mac="${mac}" title="Keep playback here when another device starts playing">Lock</button>` : ""}
+          <button class="pill ${d.connected ? "" : "solid"}" data-act="device" data-op="${d.connected ? "disconnect" : "connect"}" data-mac="${mac}">${d.connected ? "Disconnect" : "Connect"}</button>
+          <button class="pill forget" data-act="device" data-op="unpair" data-mac="${mac}" data-name="${name}" title="Forget this device" aria-label="Forget ${name}">${ICONS.trash}</button>
+        </div>
+      </li>`;
+    }).join("");
+  if (devHTMLNow !== devHTML) $("#devices").innerHTML = devHTML = devHTMLNow; // rebuilding every poll would drop a .pending button
+
+  if (S.notice && S.notice.id !== lastNotice) { if (lastNotice !== null) toast(S.notice.text); lastNotice = S.notice.id; }
+  else if (!S.notice) lastNotice = 0;
+}
+
+async function poll() {
+  try { S = await (await fetch("/api/state")).json(); }
+  catch { S = {status: "disconnected", error: "The headset app isn't running. Start it again to use the dashboard."}; }
+  render();
+}
+
+// ---- wiring ----
+$("#presets").innerHTML = PRESETS.map(([v, l]) => `<button class="chip" data-preset="${v}" aria-pressed="false">${l}</button>`).join("");
+$("#bars").innerHTML = BANDS.map((l, i) => `<div class="col"><i id="bar${i}"></i><input type="range" id="band${i}" min="-10" max="10" step="1" value="0" aria-label="${l}"></div>`).join("");
+$("#eqLabels").innerHTML = BANDS.map((l, i) => `<div><b id="bandOut${i}">0</b><span>${l}</span></div>`).join("");
+$$("#bars input").forEach((el) => {
+  el.addEventListener("input", drawEq);
+  el.addEventListener("change", () => {
+    const v = BANDS.map((_, j) => Number($("#band" + j).value));
+    api("eq_bands", {bass: v[0], bands: v.slice(1)});
+  });
+});
+$("#presets").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) api("eq_preset", {preset: Number(b.dataset.preset)}); });
+
+const noise = (patch) => api("noise", {...(S.noise || {mode: "off", level: 10, voice: false}), ...patch});
+$$("#modes .mode").forEach((b) => b.addEventListener("click", () => noise({mode: b.dataset.mode, level: Math.max(1, S.noise?.level || 10)})));
+$("#ambLevel").addEventListener("input", (e) => { fill(e.target); $("#ambVal").textContent = e.target.value; });
+$("#ambLevel").addEventListener("change", (e) => noise({level: Number(e.target.value)}));
+$("#voice").addEventListener("change", (e) => noise({voice: e.target.checked}));
+
+$("#connectBtn").addEventListener("click", () => {
+  if (same(picked, S.address) && S.status !== "disconnected" && S.enabled) return api("disconnect");
+  if (!picked) return toast("Pair the headset with this computer first", true);
+  api("connect", {address: picked});
+});
+$("#paired").addEventListener("click", (e) => {
+  if (e.target.closest("[data-power]")) return confirm("Turn the headset off?") && api("power_off");
+  const b = e.target.closest(".pick");
+  if (b) { picked = b.dataset.addr; settingsOpen = false; render(); }
+});
+$("#settingsBtn").addEventListener("click", async () => {
+  settingsOpen = !settingsOpen; render();
+  if (settingsOpen) try { $("#boot").checked = (await (await fetch("/api/settings")).json()).start_on_boot; } catch {}
+});
+$("#boot").addEventListener("change", async (e) => { if (!await api("start_on_boot", {on: e.target.checked})) e.target.checked = !e.target.checked; });
+$("#theme").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) api("theme", {theme: b.dataset.theme}); });
+// ---- audio / mic tests: run on this computer's current output and input devices ----
+const hint = (t) => $("#testHint").textContent = t;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let micStream;
+
+$("#testAudio").addEventListener("click", async () => {
+  const btn = $("#testAudio"), label = btn.querySelector("span");
+  if (btn.classList.contains("live")) return;
+  btn.classList.add("live");
+  const ctx = new AudioContext(), pan = new StereoPannerNode(ctx), gain = new GainNode(ctx, {gain: 0});
+  pan.connect(gain).connect(ctx.destination);
+  const osc = new OscillatorNode(ctx, {frequency: 440});
+  osc.connect(pan); osc.start();
+  hint("Playing through your computer's current output device.");
+  for (const [side, p] of [["Left", -1], ["Right", 1], ["Both", 0]]) {
+    label.textContent = side + "…"; pan.pan.value = p;
+    gain.gain.setTargetAtTime(.25, ctx.currentTime, .02);
+    await sleep(600);
+    gain.gain.setTargetAtTime(0, ctx.currentTime, .02);
+    await sleep(250);
+  }
+  osc.stop(); await ctx.close();
+  label.textContent = "Test audio"; btn.classList.remove("live"); hint("");
+});
+
+async function stopMic() {
+  micStream?.getTracks().forEach((t) => t.stop()); micStream = null;
+  $("#micLevel").hidden = true; $("#testMic").classList.remove("live");
+  $("#testMic").querySelector("span").textContent = "Test mic";
+}
+
+$("#testMic").addEventListener("click", async () => {
+  if (micStream) return stopMic();
+  const btn = $("#testMic");
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({audio: true});
+    // Prefer the headset's own microphone when the OS lists it; labels only appear once permission is granted.
+    const own = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audioinput" && S.model && d.label.includes(S.model));
+    if (own && own.deviceId !== micStream.getAudioTracks()[0].getSettings().deviceId) {
+      micStream.getTracks().forEach((t) => t.stop());
+      micStream = await navigator.mediaDevices.getUserMedia({audio: {deviceId: {exact: own.deviceId}}});
+    }
+  } catch (e) { return hint(e.name === "NotAllowedError" ? "Microphone access was denied." : "Couldn't open the microphone."); }
+  hint(`Listening on ${micStream.getAudioTracks()[0].label || "the default microphone"}. Say something.`);
+  btn.classList.add("live"); btn.querySelector("span").textContent = "Stop";
+  $("#micLevel").hidden = false;
+  const ctx = new AudioContext(), an = new AnalyserNode(ctx, {fftSize: 512}), buf = new Float32Array(an.fftSize);
+  ctx.createMediaStreamSource(micStream).connect(an);
+  const stream = micStream, end = Date.now() + 8000;
+  (function tick() {
+    if (micStream !== stream) return ctx.close();
+    if (Date.now() > end) { stopMic(); hint(""); return ctx.close(); }
+    an.getFloatTimeDomainData(buf);
+    const rms = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
+    $("#micLevel i").style.width = Math.min(100, rms * 400) + "%";
+    requestAnimationFrame(tick);
+  })();
+});
+
+navigator.mediaDevices?.enumerateDevices().then((ds) => $("#testMic").hidden = !ds.some((d) => d.kind === "audioinput")).catch(() => {});
+
+$("#autoRe").addEventListener("change", (e) => api("auto_reconnect", {on: e.target.checked}));
+$("#rescan").addEventListener("click", (e) => { const b = e.currentTarget; b.classList.add("pending"); loadPaired().finally(() => b.classList.remove("pending")); });
+$("#refreshBtn").addEventListener("click", () => api("refresh").then((ok) => ok && toast("Refreshed")));
+$("#pairBtn").addEventListener("click", () => api("pairing_mode", {on: true}));
+$("#stopPair").addEventListener("click", () => api("pairing_mode", {on: false}));
+$("#devices").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  if (b.dataset.op === "unpair" && !confirm(`Forget "${b.dataset.name}"? It will need to be paired again.`)) return;
+  api(b.dataset.act, {op: b.dataset.op, mac: b.dataset.mac});
+});
+
+// ---- tray popup ----
+// show / hide / quit act on the app's windows; quit can drop the connection before the reply, so errors are ignored.
+const native = (action) => fetch("/api/command", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({action})}).catch(() => {});
+$("#trayOpen").addEventListener("click", () => native("show"));
+$("#trayQuit").addEventListener("click", () => native("quit"));
+if (TRAY) document.addEventListener("keydown", (e) => e.key === "Escape" && native("hide"));
+$("#trayMain").addEventListener("click", (e) => e.currentTarget.dataset.act === "connect" ? api("connect", {address: S.address}) : api("play_here", {mac: S.local}));
+let disarm;
+$("#trayPower").addEventListener("click", (e) => { // two presses instead of confirm(), which a popup can't host everywhere
+  const b = e.currentTarget, armed = b.classList.toggle("armed");
+  b.setAttribute("aria-label", armed ? "Press again to turn the headset off" : "Turn the headset off");
+  clearTimeout(disarm);
+  if (armed) disarm = setTimeout(() => { b.classList.remove("armed"); b.setAttribute("aria-label", "Turn the headset off"); }, 3000);
+  else api("power_off");
+});
+
+poll().then(loadPaired);
+setInterval(poll, 1000);
+</script>
+</body>
+</html>
