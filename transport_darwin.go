@@ -140,6 +140,15 @@ func localAddress() (addr string) {
 	return strings.ToUpper(strings.ReplaceAll(addr, "-", ":"))
 }
 
+// osLinkUp reports whether macOS has a Bluetooth connection to the device.
+func osLinkUp(address string) (up bool) {
+	onMain(func() {
+		dev := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("deviceWithAddressString:"), nsString(strings.ReplaceAll(address, ":", "-")))
+		up = dev != 0 && objc.Send[bool](dev, sel("isConnected"))
+	})
+	return up
+}
+
 type macLink struct {
 	channel, delegate objc.ID // only touched on the main thread
 	opened            chan int32

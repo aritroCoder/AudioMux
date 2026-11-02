@@ -23,10 +23,11 @@ var (
 	procSend    = ws2.NewProc("send")
 	procRecv    = ws2.NewProc("recv")
 
-	bthprops      = windows.NewLazySystemDLL("bthprops.cpl")
-	procFindRadio = bthprops.NewProc("BluetoothFindFirstRadio")
-	procFindClose = bthprops.NewProc("BluetoothFindRadioClose")
-	procRadioInfo = bthprops.NewProc("BluetoothGetRadioInfo")
+	bthprops       = windows.NewLazySystemDLL("bthprops.cpl")
+	procFindRadio  = bthprops.NewProc("BluetoothFindFirstRadio")
+	procFindClose  = bthprops.NewProc("BluetoothFindRadioClose")
+	procRadioInfo  = bthprops.NewProc("BluetoothGetRadioInfo")
+	procDeviceInfo = bthprops.NewProc("BluetoothGetDeviceInfo")
 )
 
 // localAddress is this computer's Bluetooth address, or "" if there's no radio or it's off.
@@ -77,24 +78,44 @@ func dial(address string, u [16]byte) (io.ReadWriteCloser, error) {
 
 	s, err := windows.Socket(afBTH, windows.SOCK_STREAM, btProtoRFCOMM)
 	if err != nil {
-		return nil, radioErr(err)
+		return nil, dialErr(err)
 	}
 	if r, _, e := procConnect.Call(uintptr(s), uintptr(unsafe.Pointer(&sa[0])), uintptr(len(sa))); int32(r) != 0 {
 		windows.Closesocket(s)
-		return nil, radioErr(e)
+		return nil, dialErr(e)
 	}
 	return &winLink{s: s}, nil
 }
 
 // With the radio off (or no adapter), Winsock fails the RFCOMM socket/connect with these generic
 // codes; the address we build is always valid, so WSAEINVAL here means the radio, not our input.
-func radioErr(e error) error {
+// A headset that never answers the page (off, out of range, or both multipoint slots taken by
+// other devices) fails with a timeout or host-down code instead.
+func dialErr(e error) error {
 	for _, c := range []error{windows.WSAEINVAL, windows.WSAENETDOWN, windows.WSAEAFNOSUPPORT} {
 		if errors.Is(e, c) {
 			return errors.New("Bluetooth is turned off on this computer")
 		}
 	}
+	for _, c := range []error{windows.WSAETIMEDOUT, windows.WSAEHOSTDOWN, windows.WSAEHOSTUNREACH} {
+		if errors.Is(e, c) {
+			return errors.New("it didn't answer. It may be off, out of range, or already connected to two other devices; disconnect one of them")
+		}
+	}
 	return e
+}
+
+// osLinkUp reports whether Windows has a Bluetooth connection to the device.
+func osLinkUp(address string) bool {
+	bth, err := strconv.ParseUint(strings.ReplaceAll(address, ":", ""), 16, 64)
+	if err != nil || procDeviceInfo.Find() != nil {
+		return false
+	}
+	// BLUETOOTH_DEVICE_INFO (560 bytes): dwSize, padding, 8-byte address, class, then fConnected.
+	var info [70]uint64
+	info[0], info[1] = 560, bth
+	r, _, _ := procDeviceInfo.Call(0, uintptr(unsafe.Pointer(&info[0])))
+	return r == 0 && info[2]>>32 != 0
 }
 
 type winLink struct {

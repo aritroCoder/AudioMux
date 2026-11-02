@@ -306,6 +306,41 @@ func TestDisconnectWhileDialing(t *testing.T) {
 	}
 }
 
+// A failed dial waits out its backoff, unless the OS reports the headset's link coming up.
+func TestRedialOnLinkUp(t *testing.T) {
+	var mu sync.Mutex
+	dials, up := 0, false
+	count := func() int { mu.Lock(); defer mu.Unlock(); return dials }
+	openLink = func(string, [16]byte) (io.ReadWriteCloser, error) {
+		mu.Lock()
+		dials++
+		mu.Unlock()
+		return nil, errors.New("unreachable")
+	}
+	linkUp = func(string) bool { mu.Lock(); defer mu.Unlock(); return up }
+	linkPoll = 10 * time.Millisecond
+	h := newHeadset("AA:BB:CC:DD:EE:FF", true)
+	defer func() { h.disconnect(); poke(h.wake) }() // parks the loop so later tests' fakes aren't dialled
+
+	waitUntil(t, func() bool { return count() == 2 }) // Sony, then Galaxy Buds service
+	time.Sleep(100 * time.Millisecond)
+	if count() != 2 {
+		t.Fatal("redialled before the backoff with the link still down")
+	}
+	mu.Lock()
+	up = true
+	mu.Unlock()
+	start := time.Now()
+	waitUntil(t, func() bool { return count() == 4 })
+	if time.Since(start) > time.Second {
+		t.Errorf("link up took %v to redial; the backoff is 4s", time.Since(start))
+	}
+	time.Sleep(100 * time.Millisecond)
+	if count() != 4 {
+		t.Error("redialled again while the link merely stayed up")
+	}
+}
+
 // fakeBuds plays a Galaxy Buds Core's side of the link; Read and Close come from fakeHeadset.
 // Like the real ones, it ignores AMBIENT_VOLUME.
 type fakeBuds struct {

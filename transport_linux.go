@@ -126,6 +126,11 @@ func localAddress() string {
 	return ""
 }
 
+// osLinkUp reports whether BlueZ has a Bluetooth connection to the device.
+func osLinkUp(address string) bool {
+	return strings.Contains(bluetoothctl("info", address), "Connected: yes")
+}
+
 func pairedDevices() ([]pairedDevice, error) {
 	run := func(args ...string) map[string]string {
 		m := map[string]string{}

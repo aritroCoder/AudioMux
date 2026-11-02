@@ -18,8 +18,11 @@ const keepalive = 30 * time.Second
 // sources without sending a notification.
 const lockPoll = 3 * time.Second
 
-// openLink is swapped out by the tests for a fake headset.
-var openLink = dial
+// While waiting to reconnect, the OS is asked this often whether the headset's link is up.
+var linkPoll = 2 * time.Second
+
+// openLink and linkUp are swapped out by the tests for a fake headset.
+var openLink, linkUp = dial, osLinkUp
 
 type cmdArgs struct {
 	Action  string `json:"action"`
@@ -294,9 +297,27 @@ func (h *Headset) run() {
 			<-h.wake
 			continue
 		}
+		h.wait(backoff, address)
+	}
+}
+
+// wait sleeps for d, but returns early when Connect is pressed or the OS reports the headset's
+// Bluetooth link coming up: the PC woke from standby, or another device freed a multipoint slot.
+func (h *Headset) wait(d time.Duration, address string) {
+	up := linkUp(address)
+	t := time.NewTicker(linkPoll)
+	defer t.Stop()
+	for end := time.After(d); ; {
 		select {
 		case <-h.wake:
-		case <-time.After(backoff):
+			return
+		case <-end:
+			return
+		case <-t.C:
+			was := up
+			if up = linkUp(address); up && !was {
+				return
+			}
 		}
 	}
 }
