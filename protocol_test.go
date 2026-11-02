@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"image"
 	"io"
 	"net/http"
@@ -118,6 +119,7 @@ type fakeHeadset struct {
 	badSeq         int
 	inbox          chan []byte
 	pending        []byte
+	autoSwitch     byte
 }
 
 func (f *fakeHeadset) Write(data []byte) (int, error) {
@@ -134,7 +136,13 @@ func (f *fakeHeadset) Write(data []byte) (int, error) {
 		}
 		f.expectSeq = 1 - p.seq
 		f.inbox <- frame(kindAck, 1-p.seq, nil)
-		if r, ok := replies[string(p.payload)]; ok {
+		if len(p.payload) == 3 && p.payload[0] == 0x38 && p.payload[1] == 0x01 {
+			f.autoSwitch = p.payload[2]
+		}
+		if bytes.Equal(p.payload, msgGetAutoSwitch.payload) {
+			f.replied++
+			f.pushLocked(kindCmd2, []byte{0x37, 0x01, f.autoSwitch})
+		} else if r, ok := replies[string(p.payload)]; ok {
 			f.replied++
 			f.pushLocked(r.kind, r.payload)
 		}
@@ -195,8 +203,8 @@ func state(h *Headset) State {
 }
 
 func TestSession(t *testing.T) {
-	fake := &fakeHeadset{inbox: make(chan []byte, 256)}
-	openLink = func(string) (io.ReadWriteCloser, error) { return fake, nil }
+	fake := &fakeHeadset{inbox: make(chan []byte, 256), autoSwitch: 1}
+	openLink = func(string, [16]byte) (io.ReadWriteCloser, error) { return fake, nil }
 	h := newHeadset("AA:BB:CC:DD:EE:FF", false)
 	waitUntil(t, func() bool { return state(h).Status == "connected" })
 
@@ -204,7 +212,7 @@ func TestSession(t *testing.T) {
 	if s.Model != "WH-CH720N" || s.Firmware != "1.1.4" || s.Codec != "AAC" {
 		t.Errorf("info = %q %q %q", s.Model, s.Firmware, s.Codec)
 	}
-	if *s.Battery != (Battery{80, true}) || s.Noise == nil || *s.Noise != (Noise{"nc", false, 12}) {
+	if *s.Battery != (Battery{Level: 80, Charging: true}) || s.Noise == nil || *s.Noise != (Noise{Mode: "nc", Level: 12}) {
 		t.Errorf("battery/noise = %+v %+v", s.Battery, s.Noise)
 	}
 	if s.EQ.Preset != 0x10 || s.EQ.Bass != 2 || !slices.Equal(s.EQ.Bands, []int{0, 0, 0, 0, -2}) {
@@ -239,10 +247,29 @@ func TestSession(t *testing.T) {
 		t.Errorf("notice = %+v", n)
 	}
 
-	// Locked to the phone: when the laptop takes over, playback is switched back.
-	back, _ := switchPlayback(phone)
+	autoSwitch := func(on bool) func() bool {
+		return func() bool { s := state(h); return s.AutoSwitch != nil && *s.AutoSwitch == on }
+	}
+	waitUntil(t, autoSwitch(true))
+	// Locked to the phone: once it holds playback, the headset stops auto-switching; unlocking
+	// turns it back on.
 	h.setLock(phone)
 	fake.push(kindCmd2, deviceList(0x39, 2, 1))
+	waitUntil(t, autoSwitch(false))
+	h.setLock("")
+	waitUntil(t, autoSwitch(true))
+	// Unlocking before the lock's "off" goes out must not leave auto-switch off.
+	h.setLock(phone)
+	h.setLock("")
+	time.Sleep(300 * time.Millisecond)
+	if !autoSwitch(true)() {
+		t.Error("quick Lock then Unlock left auto-switch off")
+	}
+
+	// If the laptop takes over anyway, playback is switched back.
+	back, _ := switchPlayback(phone)
+	h.setLock(phone)
+	waitUntil(t, autoSwitch(false))
 	fake.push(kindCmd2, deviceList(0x39, 2, 2))
 	waitUntil(t, func() bool { return fake.didSend(back.payload) })
 	if err := h.command(cmdArgs{Action: "play_here", MAC: laptop}); err == nil {
@@ -253,10 +280,22 @@ func TestSession(t *testing.T) {
 	waitUntil(t, func() bool { return state(h).Status != "connected" })
 }
 
+func TestExternalFixKept(t *testing.T) {
+	h := &Headset{lock: phone, state: State{fixable: true, AutoSwitch: new(false),
+		Devices: []Device{{MAC: phone, Connected: true, Playing: true}}}}
+	if m := h.fixMsg(); m != nil {
+		t.Errorf("lock resent a fix already on the headset: %v", m)
+	}
+	h.lock = ""
+	if m := h.fixMsg(); m != nil {
+		t.Errorf("unlock undid a fix set elsewhere: %v", m)
+	}
+}
+
 func TestDisconnectWhileDialing(t *testing.T) {
 	fake := &fakeHeadset{inbox: make(chan []byte, 256)}
 	dialing, release := make(chan struct{}), make(chan struct{})
-	openLink = func(string) (io.ReadWriteCloser, error) { close(dialing); <-release; return fake, nil }
+	openLink = func(string, [16]byte) (io.ReadWriteCloser, error) { close(dialing); <-release; return fake, nil }
 	h := newHeadset("AA:BB:CC:DD:EE:FF", false)
 	<-dialing
 	h.disconnect()
@@ -264,6 +303,114 @@ func TestDisconnectWhileDialing(t *testing.T) {
 	waitUntil(t, func() bool { return state(h).Status == "disconnected" })
 	if h.current() != nil || len(fake.inbox) != 1 { // only Close's EOF marker: nothing was sent
 		t.Error("link used after Disconnect")
+	}
+}
+
+// fakeBuds plays a Galaxy Buds Core's side of the link; Read and Close come from fakeHeadset.
+// Like the real ones, it ignores AMBIENT_VOLUME.
+type fakeBuds struct {
+	fakeHeadset
+	bd  budsDeframer
+	sku string
+}
+
+func (f *fakeBuds) Write(data []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, p := range f.bd.feed(data) {
+		f.sent = append(f.sent, append([]byte{p.kind}, p.payload...))
+		switch p.kind {
+		case budsSKU:
+			f.inbox <- budsFrame(budsSKU, []byte(f.sku+f.sku))
+		case budsNoiseControls, budsEqualizer:
+			f.inbox <- budsFrame(budsAck, []byte{p.kind, p.payload[0]})
+		}
+	}
+	return len(data), nil
+}
+
+func TestBuds(t *testing.T) {
+	// GalaxyBudsClient's notes quote this status frame with CRC bytes 0F F3 on the wire.
+	status := unhex("02004b5f01000000010500020013")
+	wire := budsFrame(budsExtStatus, status)
+	if !bytes.HasSuffix(wire, unhex("0ff3dd")) {
+		t.Fatalf("frame = %x", wire)
+	}
+	corrupt := slices.Clone(wire)
+	corrupt[5] ^= 1
+	var d budsDeframer
+	got := d.feed(slices.Concat([]byte{0x00, 0xFD, 0x01, 0x00}, corrupt, wire[:6]))
+	if got = append(got, d.feed(wire[6:])...); len(got) != 1 || got[0].kind != budsExtStatus || !bytes.Equal(got[0].payload, status) {
+		t.Fatalf("deframed %+v", got)
+	}
+	// Truncated/garbage messages must never panic.
+	s := State{buds: &budsModels[0]}
+	for n := range 50 {
+		for _, id := range []byte{budsExtStatus, budsStatus, budsNoiseUpdate, budsAck, budsSKU, budsFW} {
+			s.budsApply(id, bytes.Repeat([]byte{0xFF}, n))
+		}
+	}
+
+	// Captured from a real Buds Core on firmware R410XXU0AYI2, pushed as soon as the link opens:
+	// both earbuds 100%, left worn and right in the case, case 97%, EQ off, noise control off,
+	// noise control with one earbud off.
+	ext := unhex("000a64640101136100003f22000042014201000004660000001000010001110201000001010100009d0e0100010000000000000000000001")
+	fw := unhex("1010523431305858553041594932000000000000000052343130585855304159493200000000000000000101")
+	fake := &fakeBuds{fakeHeadset: fakeHeadset{inbox: make(chan []byte, 256)}, sku: "SM-R410NZKAINU"}
+	var tried [][16]byte
+	openLink = func(_ string, uuid [16]byte) (io.ReadWriteCloser, error) {
+		tried = append(tried, uuid)
+		if uuid != budsUUID {
+			return nil, errors.New("service not found")
+		}
+		fake.inbox <- budsFrame(budsExtStatus, ext)
+		fake.inbox <- budsFrame(budsFW, fw)
+		return fake, nil
+	}
+	h := newHeadset("AA:BB:CC:DD:EE:FF", false)
+	waitUntil(t, func() bool { return state(h).Status == "connected" })
+
+	s = state(h)
+	if !slices.Equal(tried, [][16]byte{serviceUUID, budsUUID}) || s.Kind != "galaxy" || s.Model != "Galaxy Buds Core" || s.Firmware != "R410XXU0AYI2" {
+		t.Errorf("tried %x, kind %q, model %q, firmware %q", tried, s.Kind, s.Model, s.Firmware)
+	}
+	if *s.Battery != (Battery{Level: 100, Left: 100, Right: 100, Case: 97}) || *s.Noise != (Noise{Mode: "off", Level: 1, Max: 1, NoVoice: true}) || s.EQ.Preset != 0 {
+		t.Errorf("battery/noise/eq = %+v %+v %+v", s.Battery, s.Noise, s.EQ)
+	}
+	if !fake.didSend(append([]byte{budsManagerInfo}, msgBudsManager.payload...)) {
+		t.Error("manager info not sent")
+	}
+
+	if err := h.command(cmdArgs{Action: "noise", Mode: "ambient", Level: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if !fake.didSend([]byte{budsNoiseControls, 2}) {
+		t.Error("noise command not sent")
+	}
+	if n := state(h).Notice; n == nil || !strings.Contains(n.Text, "both earbuds") {
+		t.Errorf("one-earbud notice = %+v", n)
+	}
+	if err := h.command(cmdArgs{Action: "eq_preset", Preset: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if s = state(h); *s.Noise != (Noise{Mode: "ambient", Level: 1, Max: 1, NoVoice: true}) || s.EQ.Preset != 5 {
+		t.Errorf("after commands: noise %+v, eq %+v", s.Noise, s.EQ)
+	}
+	for _, a := range []cmdArgs{{Action: "noise", Mode: "ambient", Level: 2}, {Action: "eq_preset", Preset: 6}, {Action: "power_off"}} {
+		if h.command(a) == nil {
+			t.Errorf("%+v accepted", a)
+		}
+	}
+
+	fake.Close()
+	waitUntil(t, func() bool { return state(h).Status != "connected" })
+
+	// Buds Live speak the same service with another status layout: refused once their SKU is in.
+	fake = &fakeBuds{fakeHeadset: fakeHeadset{inbox: make(chan []byte, 256)}, sku: "SM-R180NZKAXSA"}
+	h = newHeadset("AA:BB:CC:DD:EE:FF", false)
+	waitUntil(t, func() bool { return strings.Contains(state(h).Error, "aren't supported") })
+	if s := state(h); s.Status != "disconnected" || s.Model != "" {
+		t.Errorf("Buds Live: status %q, model %q", s.Status, s.Model)
 	}
 }
 

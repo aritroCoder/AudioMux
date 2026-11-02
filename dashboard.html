@@ -124,6 +124,9 @@
   .eq { grid-area: eq; background: var(--lav); }
   .multi { grid-area: multi; background: var(--sky); }
   .dev { grid-area: dev; background: var(--paper); border: 1px solid var(--paper-line); }
+  /* headsets that don't share a device list (Galaxy Buds): no multipoint or devices cards */
+  .nodev .multi, .nodev .dev { display: none; }
+  .nodev .eq { grid-column: 1 / -1; }
 
   /* battery */
   .num { font: 700 92px/0.9 var(--display); letter-spacing: -.06em; margin-top: 22px; font-variant-numeric: tabular-nums; }
@@ -312,7 +315,7 @@
 
   <section class="unsup-pane" id="unsup" hidden>
     <b><span id="unsupName"></span> isn't supported</b>
-    <span>Only the WH-CH720N is supported in this version. Pick it from the list to see its controls.</span>
+    <span>It doesn't offer a control service audiomux speaks. audiomux works with Sony headsets like the WH-CH720N and with Galaxy Buds Pro or newer (Buds2, Buds FE, Buds Core, Buds3…). Pick one from the list to see its controls.</span>
   </section>
 
   <section class="settings" id="settings" hidden aria-labelledby="settingsTitle">
@@ -342,7 +345,7 @@
         <button class="mode" data-mode="ambient" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg><b>Ambient</b><small>Hear around you</small></button>
         <button class="mode" data-mode="off" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M8.5 12h7"/></svg><b>Off</b><small>Plain listening</small></button>
       </div>
-      <div class="opt" id="ambRow"><label class="lbl" for="ambLevel"><span class="wide">Ambient sound level · </span><span class="narrow">Level </span><b id="ambVal">–</b><span class="wide"> / 20</span><small id="ambHint">Only applies in Ambient mode</small></label><input type="range" class="slider" id="ambLevel" min="1" max="20"></div>
+      <div class="opt" id="ambRow"><label class="lbl" for="ambLevel"><span class="wide">Ambient sound level · </span><span class="narrow">Level </span><b id="ambVal">–</b><span class="wide"> / <span id="ambMax">20</span></span><small id="ambHint">Only applies in Ambient mode</small></label><input type="range" class="slider" id="ambLevel" min="1" max="20"></div>
       <div class="opt" id="voiceRow"><label class="lbl" for="voice">Focus on voice<small>Let voices through, keep the rest down</small></label><input type="checkbox" class="switch" id="voice"></div>
     </section>
 
@@ -350,16 +353,16 @@
       <h3>Headset</h3>
       <div class="kv">
         <div><span>Firmware</span><b id="fw">–</b></div>
-        <div><span>Codec</span><b id="codec">–</b></div>
-        <div><span>Playing from</span><b id="source">–</b></div>
+        <div class="sony-only"><span>Codec</span><b id="codec">–</b></div>
+        <div class="sony-only"><span>Playing from</span><b id="source">–</b></div>
       </div>
     </section>
 
     <section class="t eq needs-link" aria-labelledby="eqTitle">
       <h3 id="eqTitle">Equalizer</h3>
       <div class="corner"><span class="badge"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 20V10M12 20V4M18 20v-7"/></svg></span></div>
-      <div class="bars" id="bars"></div>
-      <div class="eqlab" id="eqLabels"></div>
+      <div class="bars sony-only" id="bars"></div>
+      <div class="eqlab sony-only" id="eqLabels"></div>
       <div class="chips" id="presets" role="group" aria-label="Equalizer presets"></div>
     </section>
 
@@ -400,6 +403,7 @@ const TRAY = new URLSearchParams(location.search).has("tray"); // the tray icon'
 document.body.classList.toggle("tray", TRAY);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const PRESETS = [[0, "Off"], [16, "Bright"], [17, "Excited"], [18, "Mellow"], [19, "Relaxed"], [20, "Vocal"], [21, "Treble Boost"], [22, "Bass Boost"], [23, "Speech"], [160, "Manual"], [161, "Custom 1"], [162, "Custom 2"]];
+const BUDS_PRESETS = [[0, "Off"], [1, "Bass Boost"], [2, "Soft"], [3, "Dynamic"], [4, "Clear"], [5, "Treble Boost"]];
 const BANDS = ["Clear Bass", "400 Hz", "1 kHz", "2.5 kHz", "6.3 kHz", "16 kHz"];
 // Sony's rated playback for the WH-CH720N: 35 h with noise cancelling, 50 h without.
 const RATED_HOURS = {nc: 35, ambient: 35, off: 50};
@@ -414,9 +418,9 @@ const ICONS = {
 };
 const kindOf = (name) => /pad|tab/i.test(name) ? "tablet" : /phone|pixel|galaxy|\b[sa]\d{2}\b|sm-|android|oneplus|redmi|xiaomi|poco|moto|nothing/i.test(name) ? "phone" : "laptop";
 const same = (a, b) => !!a && !!b && a.toUpperCase() === b.toUpperCase();
-// The paired name can be renamed by the user, so also trust the model the headset itself reported.
-const supported = (d) => /WH-CH720N/i.test(d.name) || (same(d.address, S.address) && /WH-CH720N/i.test(S.model || ""));
-let S = {}, lastNotice = null, toastTimer, paired = [], pairedErr = "", picked = "", railHTML = "", devHTML = "", settingsOpen = false;
+// The app reports which control service each device advertises; names are user-editable, so they don't count.
+const supported = (d) => !!d.kind;
+let S = {}, lastNotice = null, toastTimer, paired = [], pairedErr = "", picked = "", railHTML = "", devHTML = "", presetHTML = "", settingsOpen = false;
 
 const THEMES = {"": ["(prefers-color-scheme: dark)", "(prefers-color-scheme: light)", "light dark"], light: ["not all", "all", "light"], dark: ["all", "not all", "dark"]};
 function applyTheme(t) {
@@ -462,9 +466,8 @@ async function loadPaired() {
     if (!r.ok) throw new Error(list.error);
     paired = list; pairedErr = "";
   } catch (e) { paired = []; pairedErr = e.message || "Couldn't list devices"; }
-  if (S.address && !paired.some((d) => same(d.address, S.address))) paired.unshift({address: S.address, name: S.model || S.address});
-  const sony = (d) => /sony|wh-|wf-|linkbuds|ult/i.test(d.name);
-  paired.sort((a, b) => supported(b) - supported(a) || sony(b) - sony(a) || a.name.localeCompare(b.name));
+  if (S.address && !paired.some((d) => same(d.address, S.address))) paired.unshift({address: S.address, name: S.model || S.address, kind: S.kind});
+  paired.sort((a, b) => supported(b) - supported(a) || a.name.localeCompare(b.name));
   if (!paired.some((d) => same(d.address, picked)))
     picked = (paired.find((d) => same(d.address, S.address)) || paired.find(supported) || paired[0])?.address || "";
   render();
@@ -472,7 +475,7 @@ async function loadPaired() {
 
 function renderRail(st) {
   const html = paired.length ? paired.map((d) => {
-    const sup = supported(d), on = same(d.address, picked), live = same(d.address, S.address) && st === "connected";
+    const sup = supported(d), on = same(d.address, picked), live = same(d.address, S.address) && st === "connected" && S.kind !== "galaxy";
     const sub = !sup ? "Not supported" : !same(d.address, S.address) ? "Not connected"
       : {connected: "Connected" + (S.battery ? ` · ${S.battery.level}%` : ""), connecting: "Connecting…", disconnected: "Not connected"}[st];
     const name = esc(d.name || d.address);
@@ -522,12 +525,17 @@ function render() {
     : S.address ? "Turn the headset on and keep it nearby, then press Connect."
     : "Pair the headset in your computer's Bluetooth settings, choose it here, then press Connect.";
 
+  const buds = S.kind === "galaxy";
+  $$(".sony-only").forEach((x) => x.hidden = buds);
+  $("#controls").classList.toggle("nodev", !!S.no_device_list);
   const b = on && S.battery, n = (on && S.noise) || {mode: "", level: 10, voice: false};
+  const pct = (label, v) => v ? `${label} ${v}%` : "";
   $("#batt").innerHTML = b ? `${b.level}<small>%</small>` : "Offline";
   $("#batt").classList.toggle("none", !b);
   $(".meter").className = "meter " + (!b || b.level > 50 ? "" : b.level > 20 ? "warn" : "bad");
   $("#meterFill").style.width = (b ? b.level : 0) + "%";
   $("#battFoot").innerHTML = !b ? (st === "connecting" ? "Connecting…" : "Not connected")
+    : buds ? `<b>${[pct("Left", b.left), pct("Right", b.right)].filter(Boolean).join(" · ")}</b><small>${[pct("Case", b.case), b.charging && "Charging"].filter(Boolean).join(" · ")}</small>`
     : b.charging ? '<span class="charge"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Charging</span>'
     : `<b>About ${Math.round(b.level / 100 * (RATED_HOURS[n.mode] || 35))} h left</b><small>Estimated from Sony's rating</small>`;
   $("#codec").textContent = S.codec || "–";
@@ -540,14 +548,19 @@ function render() {
   $("#voiceRow").classList.toggle("disabled", !amb);
   $("#ambHint").hidden = amb;
   $("#ambLevel").disabled = $("#voice").disabled = !amb;
+  $("#ambLevel").max = $("#ambMax").textContent = n.max || 20;
+  $("#voiceRow").hidden = !!n.no_voice;
+  $("#ambRow").hidden = n.max === 1; // only one level: not adjustable
   setVal($("#ambLevel"), n.level || 1);
   fill($("#ambLevel"));
   $("#ambVal").textContent = $("#ambLevel").value;
   $("#voice").checked = !!n.voice;
 
   const eq = S.eq;
+  const chips = (buds ? BUDS_PRESETS : PRESETS).map(([v, l]) => `<button class="chip" data-preset="${v}" aria-pressed="false">${l}</button>`).join("");
+  if (chips !== presetHTML) $("#presets").innerHTML = presetHTML = chips;
   $$("#presets .chip").forEach((x) => { const sel = !!eq && Number(x.dataset.preset) === eq.preset; x.classList.toggle("on", sel); x.setAttribute("aria-pressed", sel); });
-  if (eq) [eq.bass, ...eq.bands].forEach((v, i) => setVal($("#band" + i), v));
+  if (eq?.bands) [eq.bass, ...eq.bands].forEach((v, i) => setVal($("#band" + i), v));
   drawEq();
 
   const devs = S.devices, used = devs ? devs.filter((d) => d.connected) : [];
@@ -565,7 +578,7 @@ function render() {
   const lockedAway = !!S.lock && !same(S.lock, S.local);
   Object.assign($("#trayMain"), {hidden: !label, textContent: label || "", disabled: act === "play_here" && lockedAway,
     title: act === "play_here" && lockedAway ? "Playback is locked to another device" : ""}).dataset.act = act || "";
-  $("#trayPower").hidden = !on;
+  $("#trayPower").hidden = !on || buds;
 
   $("#pairing").classList.toggle("show", !!S.pairing_mode);
   $("#pairBtn").hidden = !!S.pairing_mode;
@@ -573,7 +586,7 @@ function render() {
     : !devs ? '<li class="empty">Waiting for the headset…</li>'
     : !devs.length ? '<li class="empty">No devices reported yet.</li>'
     : [...devs].sort((a, b) => same(b.mac, S.local) - same(a.mac, S.local)).map((d) => {
-      const locked = d.mac === S.lock, tag = locked ? " · Locked" : "";
+      const locked = d.mac === S.lock, tag = !locked ? "" : d.playing && S.auto_switch === false ? " · Locked on headset" : " · Locked";
       const status = d.playing ? `<span class="st play"><span class="eqbars"><i></i><i></i><i></i></span>Playing${tag}</span>`
         : d.connected ? `<span class="st ok">● Connected${tag}</span>` : `<span class="st">Not connected${tag}</span>`;
       const mac = esc(d.mac), name = esc(d.name || "Unnamed device"), me = same(d.mac, S.local);
@@ -602,7 +615,6 @@ async function poll() {
 }
 
 // ---- wiring ----
-$("#presets").innerHTML = PRESETS.map(([v, l]) => `<button class="chip" data-preset="${v}" aria-pressed="false">${l}</button>`).join("");
 $("#bars").innerHTML = BANDS.map((l, i) => `<div class="col"><i id="bar${i}"></i><input type="range" id="band${i}" min="-10" max="10" step="1" value="0" aria-label="${l}"></div>`).join("");
 $("#eqLabels").innerHTML = BANDS.map((l, i) => `<div><b id="bandOut${i}">0</b><span>${l}</span></div>`).join("");
 $$("#bars input").forEach((el) => {

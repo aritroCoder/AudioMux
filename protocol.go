@@ -212,6 +212,13 @@ func deviceAction(kind byte, action, mac string) (msg, error) {
 	return msg{kindCmd2, append([]byte{0x3C, kind, a}, mac...)}, nil
 }
 
+// Source switch control (Sound Connect's "Fixing playback device"): with auto-switch off, the
+// headset itself keeps playback on the current device instead of handing it to whichever
+// connected device starts playing.
+var msgGetAutoSwitch = msg{kindCmd2, []byte{0x36, 0x01}}
+
+func setAutoSwitch(on bool) msg { return msg{kindCmd2, []byte{0x38, 0x01, b2i(on)}} }
+
 func switchPlayback(mac string) (msg, error) {
 	if err := checkMAC(mac); err != nil {
 		return msg{}, err
@@ -222,12 +229,17 @@ func switchPlayback(mac string) (msg, error) {
 type Battery struct {
 	Level    int  `json:"level"`
 	Charging bool `json:"charging"`
+	Left     int  `json:"left,omitempty"` // earbuds only; 0 = not connected
+	Right    int  `json:"right,omitempty"`
+	Case     int  `json:"case,omitempty"`
 }
 
 type Noise struct {
-	Mode  string `json:"mode"`
-	Voice bool   `json:"voice"`
-	Level int    `json:"level"`
+	Mode    string `json:"mode"`
+	Voice   bool   `json:"voice"`
+	Level   int    `json:"level"`
+	Max     int    `json:"max,omitempty"` // highest ambient level; 0 = 20
+	NoVoice bool   `json:"no_voice,omitempty"`
 }
 
 type EQ struct {
@@ -249,6 +261,7 @@ type Notice struct {
 }
 
 type State struct {
+	Kind         string   `json:"kind,omitempty"` // "sony" or "galaxy"
 	Status       string   `json:"status"`
 	Error        string   `json:"error,omitempty"`
 	Model        string   `json:"model,omitempty"`
@@ -261,10 +274,16 @@ type State struct {
 	PairingMode  bool     `json:"pairing_mode"`
 	Notice       *Notice  `json:"notice,omitempty"`
 	NoDeviceList bool     `json:"no_device_list,omitempty"`
+	AutoSwitch   *bool    `json:"auto_switch,omitempty"` // nil until known, or unsupported
 
-	table2     *bool // nil until the init reply arrives
-	noiseSub   byte  // noise-control sub-type the headset answered; 0 until known
-	peripheral *byte // inquired type for table-2 commands; nil until known (or unsupported)
+	fixable        bool       // headset lists source switch control (function 0x31)
+	autoSwitchWant *bool      // auto-switch value this app holds the headset at; nil = not ours
+	table2         *bool      // nil until the init reply arrives
+	noiseSub       byte       // noise-control sub-type the headset answered; 0 until known
+	peripheral     *byte      // inquired type for table-2 commands; nil until known (or unsupported)
+	buds           *budsModel // Galaxy Buds model, from the SKU; nil until known
+	budsPlace      byte       // Galaxy Buds placement nibbles, left high; 0x11 = both worn
+	budsOneBud     bool       // Galaxy Buds allow noise control with one earbud in
 }
 
 // cut returns p[from:from+n] clipped to p's bounds.
@@ -293,7 +312,7 @@ func (s *State) apply(kind byte, p []byte) {
 				s.Firmware = v
 			}
 		case (op == 0x23 || op == 0x25) && (sub == 0x00 || sub == 0x08) && len(p) >= 4:
-			s.Battery = &Battery{int(p[2]), p[3] == 0x01}
+			s.Battery = &Battery{Level: int(p[2]), Charging: p[3] == 0x01}
 		case (op == 0x13 || op == 0x15) && sub == 0x02 && len(p) >= 3:
 			s.Codec = codecs[p[2]]
 			if s.Codec == "" {
@@ -307,7 +326,7 @@ func (s *State) apply(kind byte, p []byte) {
 			} else if p[4] == 1 {
 				mode = "ambient"
 			}
-			s.Noise = &Noise{mode, p[len(p)-2] == 1, int(p[len(p)-1])}
+			s.Noise = &Noise{Mode: mode, Voice: p[len(p)-2] == 1, Level: int(p[len(p)-1])}
 		case (op == 0x57 || op == 0x59) && sub == 0x00 && len(p) >= 10 && p[3] == 6:
 			v := make([]int, 6)
 			for i := range v {
@@ -328,6 +347,8 @@ func (s *State) apply(kind byte, p []byte) {
 					if k == nil {
 						k = new(byte(0x00))
 					}
+				case 0x31:
+					s.fixable = true
 				}
 			}
 			s.peripheral, s.NoDeviceList = k, k == nil
@@ -335,6 +356,8 @@ func (s *State) apply(kind byte, p []byte) {
 			if devs, ok := parseDevices(p, sub == 0x02); ok {
 				s.Devices = devs
 			}
+		case (op == 0x37 || op == 0x39) && sub == 0x01 && len(p) >= 3:
+			s.AutoSwitch = new(p[2] != 0)
 		case (op == 0x33 || op == 0x35) && (sub == 0x00 || sub == 0x02) && len(p) >= 4:
 			s.PairingMode = p[2] == 0x01 && p[3] == 0x00
 		case op == 0x3D && (sub == 0x00 || sub == 0x02) && len(p) >= 4:

@@ -47,9 +47,12 @@ type Headset struct {
 	theme         string // the dashboard's appearance: "" follows the OS, or "light" / "dark"
 	enabled       bool
 	link          io.ReadWriteCloser
+	buds          bool // the link speaks the Galaxy Buds protocol; also which service to dial first
 	seq           byte
+	want          byte // Galaxy Buds: ID of the message whose reply (or ACK) answers the pending request
 
 	reqMu   sync.Mutex // the headset handles one command at a time
+	fixMu   sync.Mutex // one syncAutoSwitch at a time
 	writeMu sync.Mutex
 	ack     chan struct{}
 	wake    chan struct{}
@@ -90,8 +93,9 @@ func (h *Headset) setTheme(t string) error {
 	return nil
 }
 
-// setLock holds playback on the device with this MAC: when the headset hands playback to another
-// source, it's switched straight back. An empty MAC removes the lock.
+// setLock holds playback on the device with this MAC. Headsets with source switch control are
+// told to stop auto-switching, so other devices never take over; on the rest, playback is
+// switched straight back when it moves. An empty MAC removes the lock.
 func (h *Headset) setLock(mac string) error {
 	if mac != "" {
 		if err := checkMAC(mac); err != nil {
@@ -101,7 +105,49 @@ func (h *Headset) setLock(mac string) error {
 	h.mu.Lock()
 	h.lock = mac
 	h.mu.Unlock()
+	go h.syncAutoSwitch()
 	return nil
+}
+
+// syncAutoSwitch sends whatever fixMsg asks for. One runs at a time and decides from the lock as
+// it is then, so a quick Lock then Unlock can't land its commands in the wrong order.
+func (h *Headset) syncAutoSwitch() {
+	h.fixMu.Lock()
+	defer h.fixMu.Unlock()
+	h.mu.Lock()
+	m := h.fixMsg()
+	h.mu.Unlock()
+	if m != nil {
+		h.do(m...)
+	}
+}
+
+// fixMsg returns the commands that bring the headset's auto-switch in line with the lock: off
+// while the locked device holds playback, on while another device does (so it can be switched
+// back), and on again after unlocking. If this app never turned it off, it's left alone, so a
+// fix set from another computer or Sound Connect isn't undone. A value is asked for once until
+// the wanted value changes, so a headset that refuses it (mid-call, say) can't start a
+// set/read-back loop. Call with h.mu held.
+func (h *Headset) fixMsg() []msg {
+	s, now := &h.state, playingFrom(h.state.Devices)
+	want := true
+	switch {
+	case !s.fixable || s.AutoSwitch == nil:
+		return nil
+	case h.lock != "" && now != "":
+		want = now != h.lock
+	case h.lock != "" || s.autoSwitchWant == nil || *s.autoSwitchWant:
+		return nil // nothing playing yet, or unlocked and not ours to restore
+	}
+	if s.autoSwitchWant != nil && *s.autoSwitchWant == want {
+		return nil
+	}
+	if *s.AutoSwitch == want {
+		s.autoSwitchWant = nil // already there, maybe set elsewhere: nothing of ours to restore
+		return nil
+	}
+	s.autoSwitchWant = &want
+	return []msg{setAutoSwitch(want), msgGetAutoSwitch}
 }
 
 func (h *Headset) connect(address string) error {
@@ -131,6 +177,12 @@ func (h *Headset) setAutoReconnect(on bool) {
 }
 
 func (h *Headset) command(a cmdArgs) error {
+	h.mu.Lock()
+	buds := h.buds
+	h.mu.Unlock()
+	if buds {
+		return h.budsCommand(a)
+	}
 	var m msg
 	var err error
 	switch a.Action {
@@ -199,7 +251,7 @@ func (h *Headset) run() {
 			continue
 		}
 		h.update(func(s *State) { s.Status, s.Error = "connecting", "" })
-		l, err := openLink(address)
+		l, buds, err := h.dial(address)
 		local := ""
 		if err == nil {
 			local = localAddress()
@@ -209,7 +261,10 @@ func (h *Headset) run() {
 		h.mu.Lock()
 		stale := !h.enabled || h.address != address
 		if err == nil && !stale {
-			h.local, h.link, h.seq, h.state = local, l, 0, State{Status: "connecting"}
+			h.local, h.link, h.seq, h.buds, h.state = local, l, 0, buds, State{Kind: "sony", Status: "connecting"}
+			if buds {
+				h.state.Kind, h.state.NoDeviceList = "galaxy", true
+			}
 		}
 		h.mu.Unlock()
 		if err == nil && stale {
@@ -222,7 +277,7 @@ func (h *Headset) run() {
 			backoff = min(backoff*2, time.Minute)
 		} else {
 			backoff = 2 * time.Second
-			reason := h.session(l)
+			reason := h.session(l, buds)
 			h.mu.Lock()
 			h.state.Status = "disconnected"
 			if !h.enabled {
@@ -246,16 +301,40 @@ func (h *Headset) run() {
 	}
 }
 
+// dial opens the Sony control service, or failing that the Galaxy Buds one; whichever answered
+// last time goes first. On failure it returns the first service's error.
+func (h *Headset) dial(address string) (io.ReadWriteCloser, bool, error) {
+	h.mu.Lock()
+	buds := h.buds
+	h.mu.Unlock()
+	uuids := map[bool][16]byte{false: serviceUUID, true: budsUUID}
+	l, err := openLink(address, uuids[buds])
+	if err == nil {
+		return l, buds, nil
+	}
+	if l, err2 := openLink(address, uuids[!buds]); err2 == nil {
+		return l, !buds, nil
+	}
+	return nil, buds, err
+}
+
 // session runs a link run() has already installed as h.link.
-func (h *Headset) session(l io.ReadWriteCloser) string {
-	go h.initialise(l)
+func (h *Headset) session(l io.ReadWriteCloser, buds bool) string {
 	var d deframer
+	var bd budsDeframer
+	feed, handle := d.feed, h.handle
+	if buds {
+		feed, handle = bd.feed, h.budsHandle
+		go h.budsInit(l)
+	} else {
+		go h.initialise(l)
+	}
 	buf := make([]byte, 4096)
 	reason := "Headset closed the connection"
 	for {
 		n, err := l.Read(buf)
-		for _, p := range d.feed(buf[:n]) {
-			h.handle(l, p)
+		for _, p := range feed(buf[:n]) {
+			handle(l, p)
 		}
 		if err != nil {
 			if err != io.EOF && !errors.Is(err, os.ErrClosed) {
@@ -274,13 +353,8 @@ func (h *Headset) session(l io.ReadWriteCloser) string {
 
 func (h *Headset) initialise(l io.ReadWriteCloser) {
 	// Headsets sometimes ignore the first init, hence the retries.
-	if !h.request(msgInit, 3) || !h.waitFor(func(s *State) bool { return s.table2 != nil }) {
-		h.mu.Lock()
-		if h.link == l { // not a newer session's state
-			h.state.Error = "Headset didn't answer the control handshake"
-		}
-		h.mu.Unlock()
-		l.Close()
+	if !h.request(msgInit, 3) || !h.waitFor(2*time.Second, func(s *State) bool { return s.table2 != nil }) {
+		h.fail(l, "Headset didn't answer the control handshake")
 		return
 	}
 	h.refresh()
@@ -319,11 +393,17 @@ func (h *Headset) refresh() {
 	h.mu.Unlock()
 	if ask {
 		h.request(msgT2Support, 1)
-		h.waitFor(func(s *State) bool { return s.peripheral != nil || s.NoDeviceList })
+		h.waitFor(2*time.Second, func(s *State) bool { return s.peripheral != nil || s.NoDeviceList })
 	}
 	if k := h.peripheral(); k != nil {
 		h.request(getDevices(*k), 1)
 		h.request(getPairing(*k), 1)
+	}
+	h.mu.Lock()
+	fixable := h.state.fixable
+	h.mu.Unlock()
+	if fixable {
+		h.request(msgGetAutoSwitch, 1)
 	}
 }
 
@@ -343,7 +423,11 @@ func (h *Headset) handle(l io.ReadWriteCloser, p packet) {
 	h.state.apply(p.kind, p.payload)
 	lock, kind, devs := h.lock, h.state.peripheral, h.state.Devices
 	now := playingFrom(devs)
+	fixable := h.state.fixable
 	h.mu.Unlock()
+	if fixable {
+		go h.syncAutoSwitch() // not inline: the ACKs arrive on this goroutine
+	}
 	// Only react to playback moving off the locked device, so a failed switch can't loop.
 	if lock != "" && was == lock && now != "" && now != lock && kind != nil &&
 		slices.ContainsFunc(devs, func(d Device) bool { return d.MAC == lock && d.Connected }) {
@@ -380,7 +464,8 @@ func (h *Headset) request(m msg, retries int) bool {
 	defer h.reqMu.Unlock()
 	for range retries + 1 {
 		h.mu.Lock()
-		l, seq := h.link, h.seq
+		l, seq, buds := h.link, h.seq, h.buds
+		h.want = m.kind
 		h.mu.Unlock()
 		if l == nil {
 			return false
@@ -389,7 +474,11 @@ func (h *Headset) request(m msg, retries int) bool {
 		case <-h.ack:
 		default:
 		}
-		h.write(l, frame(m.kind, seq, m.payload))
+		data := frame(m.kind, seq, m.payload)
+		if buds {
+			data = budsFrame(m.kind, m.payload)
+		}
+		h.write(l, data)
 		select {
 		case <-h.ack:
 			if h.current() == l {
@@ -409,9 +498,19 @@ func (h *Headset) write(l io.ReadWriteCloser, data []byte) {
 	}
 }
 
-// ponytail: polls every 20ms instead of a condition variable with timeout; fine for a 2s wait.
-func (h *Headset) waitFor(pred func(*State) bool) bool {
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+// fail ends the session on l with this error, unless a newer session has replaced it.
+func (h *Headset) fail(l io.ReadWriteCloser, text string) {
+	h.mu.Lock()
+	if h.link == l {
+		h.state.Error = text
+	}
+	h.mu.Unlock()
+	l.Close()
+}
+
+// ponytail: polls every 20ms instead of a condition variable with timeout; fine for waits of seconds.
+func (h *Headset) waitFor(d time.Duration, pred func(*State) bool) bool {
+	for deadline := time.Now().Add(d); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		h.mu.Lock()
 		ok := pred(&h.state)
 		h.mu.Unlock()

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -23,9 +24,9 @@ func parseMAC(address string) (a [6]byte) {
 	return a
 }
 
-func dial(address string) (io.ReadWriteCloser, error) {
+func dial(address string, uuid [16]byte) (io.ReadWriteCloser, error) {
 	addr := parseMAC(address)
-	channel, err := sdpRFCOMMChannel(addr)
+	channel, err := sdpRFCOMMChannel(addr, uuid)
 	if err != nil {
 		return nil, err
 	}
@@ -60,9 +61,9 @@ func btSocket(typ, proto int) (int, error) {
 	return fd, nil
 }
 
-// sdpRFCOMMChannel asks the headset's SDP server (L2CAP PSM 1) which RFCOMM channel the Sony
-// service is on.
-func sdpRFCOMMChannel(addr [6]byte) (byte, error) {
+// sdpRFCOMMChannel asks the headset's SDP server (L2CAP PSM 1) which RFCOMM channel the control
+// service with this UUID is on.
+func sdpRFCOMMChannel(addr [6]byte, uuid [16]byte) (byte, error) {
 	fd, err := btSocket(unix.SOCK_SEQPACKET, unix.BTPROTO_L2CAP)
 	if err != nil {
 		return 0, err
@@ -71,8 +72,8 @@ func sdpRFCOMMChannel(addr [6]byte) (byte, error) {
 	if err := unix.Connect(fd, &unix.SockaddrL2{PSM: 1, Addr: addr}); err != nil {
 		return 0, err
 	}
-	pattern := append([]byte{0x35, 0x11, 0x1C}, serviceUUID[:]...) // sequence { UUID128 }
-	attrs := []byte{0x35, 0x03, 0x09, 0x00, 0x04}                  // ProtocolDescriptorList only
+	pattern := append([]byte{0x35, 0x11, 0x1C}, uuid[:]...) // sequence { UUID128 }
+	attrs := []byte{0x35, 0x03, 0x09, 0x00, 0x04}           // ProtocolDescriptorList only
 	var data []byte
 	cont, resp := []byte{0x00}, make([]byte, 4096)
 	for tid := uint16(1); ; tid++ { // ServiceSearchAttributeRequest, following continuation state
@@ -99,7 +100,7 @@ func sdpRFCOMMChannel(addr [6]byte) (byte, error) {
 	// the data-element tree; fine because we only requested this one attribute of one service.
 	i := bytes.Index(data, []byte{0x19, 0x00, 0x03, 0x08})
 	if i < 0 || i+4 >= len(data) {
-		return 0, errors.New("Sony control service not found (is this a WH-CH720N or newer Sony headset?)")
+		return 0, errors.New("control service not found (is this a WH-CH720N or Galaxy Buds?)")
 	}
 	return data[i+4], nil
 }
@@ -141,14 +142,19 @@ func pairedDevices() ([]pairedDevice, error) {
 	var list []pairedDevice
 	for a, n := range paired {
 		var cod uint64
-		if g := classLine.FindStringSubmatch(bluetoothctl("info", a)); g != nil {
+		info := bluetoothctl("info", a)
+		if g := classLine.FindStringSubmatch(info); g != nil {
 			cod, _ = strconv.ParseUint(g[1], 16, 32)
 		}
 		if !isAudio(uint32(cod)) {
 			continue
 		}
 		_, c := connected[a]
-		list = append(list, pairedDevice{a, n, &c})
+		info = strings.ToLower(info) // lists each service as "UUID: Vendor specific (2e73a4ad-332d-…)"
+		kind := controlKind(func(u [16]byte) bool {
+			return strings.Contains(info, fmt.Sprintf("%x-%x-%x-%x-%x", u[0:4], u[4:6], u[6:8], u[8:10], u[10:]))
+		})
+		list = append(list, pairedDevice{a, n, &c, kind})
 	}
 	return list, nil
 }

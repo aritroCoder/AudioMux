@@ -117,10 +117,17 @@ func pairedDevices() ([]pairedDevice, error) {
 				name = "Unknown"
 			}
 			addr := strings.ToUpper(strings.ReplaceAll(goString(d.Send(sel("addressString"))), "-", ":"))
-			list = append(list, pairedDevice{addr, name, &connected})
+			kind := controlKind(func(u [16]byte) bool { return serviceRecord(d, u) != 0 })
+			list = append(list, pairedDevice{addr, name, &connected, kind})
 		}
 	})
 	return list, err
+}
+
+// serviceRecord is the device's cached SDP record for the service, or 0. Main thread only.
+func serviceRecord(dev objc.ID, uuid [16]byte) objc.ID {
+	sdpUUID := objc.ID(objc.GetClass("IOBluetoothSDPUUID")).Send(sel("uuidWithBytes:length:"), unsafe.Pointer(&uuid[0]), uint32(len(uuid)))
+	return dev.Send(sel("getServiceRecordForUUID:"), sdpUUID)
 }
 
 // localAddress is this Mac's Bluetooth address, or "" if there's no controller.
@@ -201,10 +208,10 @@ func (l *macLink) Close() error {
 	return nil
 }
 
-func dial(address string) (io.ReadWriteCloser, error) {
+func dial(address string, uuid [16]byte) (io.ReadWriteCloser, error) {
 	l := &macLink{opened: make(chan int32, 1), signal: make(chan struct{}, 1)}
 	var err error
-	if e := onMain(func() { err = l.open(address) }); e != nil {
+	if e := onMain(func() { err = l.open(address, uuid) }); e != nil {
 		return nil, e
 	}
 	if err != nil {
@@ -223,16 +230,15 @@ func dial(address string) (io.ReadWriteCloser, error) {
 	}
 }
 
-func (l *macLink) open(address string) error {
+func (l *macLink) open(address string, uuid [16]byte) error {
 	dev := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("deviceWithAddressString:"), nsString(strings.ReplaceAll(address, ":", "-")))
 	if dev == 0 {
 		return errors.New("headset is not paired with this Mac")
 	}
-	uuid := objc.ID(objc.GetClass("IOBluetoothSDPUUID")).Send(sel("uuidWithBytes:length:"), unsafe.Pointer(&serviceUUID[0]), uint32(len(serviceUUID)))
-	record := dev.Send(sel("getServiceRecordForUUID:"), uuid)
+	record := serviceRecord(dev, uuid)
 	if record == 0 {
 		dev.Send(sel("performSDPQuery:"), objc.ID(0)) // refreshes the cached service list for the next retry
-		return errors.New("Sony control service not found yet; asking the headset and retrying")
+		return errors.New("control service not found yet; asking the headset and retrying")
 	}
 	var channelID uint8
 	if st := objc.Send[int32](record, sel("getRFCOMMChannelID:"), unsafe.Pointer(&channelID)); st != 0 {

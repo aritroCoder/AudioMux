@@ -60,7 +60,7 @@ func init() {
 	windows.WSAStartup(0x0202, &d)
 }
 
-func dial(address string) (io.ReadWriteCloser, error) {
+func dial(address string, u [16]byte) (io.ReadWriteCloser, error) {
 	bth, err := strconv.ParseUint(strings.ReplaceAll(address, ":", ""), 16, 64)
 	if err != nil {
 		return nil, err
@@ -70,7 +70,6 @@ func dial(address string) (io.ReadWriteCloser, error) {
 	var sa [30]byte
 	binary.LittleEndian.PutUint16(sa[0:], afBTH)
 	binary.LittleEndian.PutUint64(sa[2:], bth)
-	u := serviceUUID
 	binary.LittleEndian.PutUint32(sa[10:], binary.BigEndian.Uint32(u[0:4]))
 	binary.LittleEndian.PutUint16(sa[14:], binary.BigEndian.Uint16(u[4:6]))
 	binary.LittleEndian.PutUint16(sa[16:], binary.BigEndian.Uint16(u[6:8]))
@@ -156,7 +155,24 @@ func pairedDevices() ([]pairedDevice, error) {
 			continue
 		}
 		name, _, _ = bytes.Cut(name, []byte{0})
-		list = append(list, pairedDevice{colonMAC(key), string(name), nil})
+		sdp := cachedServices(root, key)
+		kind := controlKind(func(u [16]byte) bool { return bytes.Contains(sdp, append([]byte{0x1C}, u[:]...)) }) // UUID128 element
+		list = append(list, pairedDevice{colonMAC(key), string(name), nil, kind})
 	}
 	return list, nil
+}
+
+// cachedServices returns the SDP records Windows cached from the device, run together.
+func cachedServices(root registry.Key, key string) (sdp []byte) {
+	k, err := registry.OpenKey(root, key+`\CachedServices`, registry.QUERY_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	names, _ := k.ReadValueNames(-1)
+	for _, n := range names {
+		v, _, _ := k.GetBinaryValue(n)
+		sdp = append(sdp, v...)
+	}
+	return sdp
 }

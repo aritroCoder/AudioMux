@@ -1,13 +1,13 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# audiomux: a desktop control app for the Sony WH-CH720N
+# audiomux: a desktop control app for the Sony WH-CH720N and Galaxy Buds
 
-A desktop app for Windows, macOS and Linux that talks to the headset the way Sony's phone app does. It shows:
+A desktop app for Windows, macOS and Linux that talks to the headset the way Sony's phone app does. Galaxy Buds (Buds Pro and newer: Buds2, Buds2 Pro, Buds FE, Buds Core, Buds3 and so on) get a smaller set of controls; see [Galaxy Buds](#galaxy-buds). For the Sony it shows:
 
 - connection status, battery, codec, firmware and which device is playing
 - noise cancelling / ambient sound (with level and focus on voice)
 - the equalizer: presets, plus the 5 bands and Clear Bass
-- **every device paired to the headset**, including which ones are connected and which one is playing. You can connect, disconnect, switch playback, forget a device, or put the headset into pairing mode, all from whichever computer you're on. **Lock** on the playing device keeps playback there: if another connected device starts playing and the headset jumps to it, audiomux switches it straight back.
+- **every device paired to the headset**, including which ones are connected and which one is playing. You can connect, disconnect, switch playback, forget a device, or put the headset into pairing mode, all from whichever computer you're on. **Lock** on the playing device keeps playback there. It turns on the headset's own "fixed playback device" setting (Sound Connect calls it *Fixing playback device*), so another connected device starting to play never takes the audio, not even briefly; the device shows **Locked on headset**. Headsets without that setting fall back to audiomux switching playback straight back after the jump.
 
 ## Install
 
@@ -19,7 +19,7 @@ Pair the headset in your system's Bluetooth settings first, then install the pac
 | Mac with Apple silicon | `audiomux-1.0.0-macos-arm64.zip` (`-x64` for Intel) | Unzip and drag **audiomux** to Applications. |
 | Linux (Debian/Ubuntu) | `audiomux_1.0.0_amd64.deb` (`_arm64`) | `sudo apt install ./audiomux_1.0.0_amd64.deb`, then open **audiomux** from your app menu. |
 
-Open the app, pick the headset in the sidebar and press **Connect**. It remembers the headset and reconnects automatically. **Settings** in the sidebar turns that off, picks light, dark or system appearance, and can start the app in the background when you sign in (off by default; it uses the Run registry key on Windows, a LaunchAgent on macOS and an XDG autostart entry on Linux). Opening it again brings the existing window forward instead of starting a second copy, since only one copy can hold the headset's control channel.
+Open the app, pick the headset in the sidebar and press **Connect**. The sidebar decides what's supported from the control services each device advertises (the service list your OS cached when you paired it), never from its name, which anyone can change. Galaxy Buds are also checked by model number once connected. It remembers the headset and reconnects automatically. **Settings** in the sidebar turns that off, picks light, dark or system appearance, and can start the app in the background when you sign in (off by default; it uses the Run registry key on Windows, a LaunchAgent on macOS and an XDG autostart entry on Linux). Opening it again brings the existing window forward instead of starting a second copy, since only one copy can hold the headset's control channel.
 
 The app also puts an icon in the notification area (the menu bar on macOS). Clicking it opens quick controls: battery, noise cancelling / ambient sound, multipoint devices, **Play here**, and Quit. While the icon is there, closing the main window keeps the app running in the background; use **Quit** in the popup (or ⌘Q on macOS) to exit. On Linux the icon needs a panel that supports StatusNotifierItem (KDE, XFCE, Cinnamon, waybar, or GNOME with the AppIndicator extension, which Ubuntu ships). Without one, closing the window quits as before.
 
@@ -37,6 +37,10 @@ The CH-720N's multipoint mode holds **two** devices at a time. With a phone, a W
 
 Each computer runs its own copy of this app. On the Android phone, use Sony's Sound Connect app (or Gadgetbridge). They control the same settings.
 
+## Galaxy Buds
+
+Pick the earbuds in the sidebar and press **Connect**, just as with the Sony; audiomux tries the Sony control service and then Samsung's (`2E73A4AD-332D-41FC-90E2-16BEF06523F2`) on its own. For Buds it shows battery per earbud and for the case, the model and firmware build, noise cancelling / ambient / off with the ambient level, and the six equalizer presets. Buds don't share their paired-device list, so the Multipoint and Devices cards are hidden, and they can't be switched off remotely. The Buds Core ignores ambient-level commands, so it gets no level slider. Buds only switch noise modes with both earbuds in, unless "noise controls with one earbud" is on in Galaxy Wearable; audiomux says so when that's why a mode didn't change. The protocol and byte layouts come from [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient). Buds+, Buds Live and the original Buds use different layouts and aren't supported.
+
 ## Why there's no "driver"
 
 The headset doesn't need one. Its audio (A2DP / hands-free) already runs on the Bluetooth drivers built into Windows, macOS and Linux, which is why Sony doesn't ship any. Its settings live behind a separate Sony protocol on an RFCOMM serial channel (service `956C7B26-D49A-4BA8-B03F-B17D393CB6E2`). This app is a client for that protocol. The byte layouts come from the reverse-engineering work in [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) and [mos9527/SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient), checked against a real WH-CH720N on firmware 1.1.4. It ignores the noise-control query the docs describe (sub-type `0x15`) and answers `0x17`, so the app asks for both.
@@ -53,6 +57,7 @@ go test ./...   # framing, sequence handshake, a full session against a fake hea
 | File | What it does |
 | --- | --- |
 | `protocol.go` | Sony frame format, commands, and parsing of replies |
+| `buds.go` | The same for Galaxy Buds, plus their session start-up |
 | `headset.go` | Connection loop, keepalive, reconnect, ACK/sequence handling |
 | `transport_*.go` | Bluetooth RFCOMM per OS: BlueZ sockets, Winsock, IOBluetooth |
 | `main.go` | Local HTTP server on a random loopback port (DNS-rebinding and CSRF guards) |
@@ -63,4 +68,5 @@ go test ./...   # framing, sequence handshake, a full session against a fake hea
 ## Status
 
 - **Windows:** tested end to end against a real WH-CH720N (firmware 1.1.4), including the installer, the native window and the single-instance check. Status, battery, codec, firmware, noise control, EQ and the paired-device list all work.
+- **Galaxy Buds:** tested on Windows against a real Buds Core (firmware R410XXU0AYI2): connection, model, firmware, battery, noise modes and EQ presets work. Other Buds models follow GalaxyBudsClient's layouts and haven't been run against hardware.
 - **Linux and macOS:** build and pass the same protocol tests, but haven't been run against the headset or shown a window yet. macOS is the least proven. If something fails, the error shows in the dashboard's red banner.

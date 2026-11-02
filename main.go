@@ -1,4 +1,4 @@
-// Command audiomux is a desktop app for Sony WH-CH720N (and similar) headsets. Its UI is
+// Command audiomux is a desktop app for Sony WH-CH720N (and similar) headsets and Galaxy Buds. Its UI is
 // dashboard.html, shown in a native window by the OS's own web view and talking to a tiny HTTP
 // server on 127.0.0.1.
 package main
@@ -44,6 +44,19 @@ type pairedDevice struct {
 	Address   string `json:"address"`
 	Name      string `json:"name"`
 	Connected *bool  `json:"connected"`
+	Kind      string `json:"kind,omitempty"` // controlKind; "" = unsupported
+}
+
+// controlKind names the control protocol a paired device advertises among the service UUIDs the
+// OS cached from it: "sony", "galaxy", or "" for neither. The name is no guide: users rename devices.
+func controlKind(has func(uuid [16]byte) bool) string {
+	switch {
+	case has(serviceUUID):
+		return "sony"
+	case has(budsUUID):
+		return "galaxy"
+	}
+	return ""
 }
 
 // isAudio reports whether a Bluetooth Class of Device is in the Audio/Video major class
