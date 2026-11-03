@@ -21,8 +21,8 @@ const lockPoll = 3 * time.Second
 // While waiting to reconnect, the OS is asked this often whether the headset's link is up.
 var linkPoll = 2 * time.Second
 
-// openLink and linkUp are swapped out by the tests for a fake headset.
-var openLink, linkUp = dial, osLinkUp
+// openLink, linkUp and hostAddress are swapped out by the tests for a fake headset.
+var openLink, linkUp, hostAddress = dial, osLinkUp, localAddress
 
 type cmdArgs struct {
 	Action  string `json:"action"`
@@ -257,7 +257,7 @@ func (h *Headset) run() {
 		l, buds, err := h.dial(address)
 		local := ""
 		if err == nil {
-			local = localAddress()
+			local = hostAddress()
 		}
 		// Checked and installed under one lock: Disconnect or Connect pressed mid-dial can only
 		// drop() a link it can see.

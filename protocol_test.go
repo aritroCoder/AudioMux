@@ -18,6 +18,9 @@ import (
 
 const phone, laptop = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
 
+// On macOS the real one waits for the app's main run loop, which tests don't run.
+func init() { hostAddress = func() string { return "" } }
+
 func unhex(s string) []byte {
 	b, err := hex.DecodeString(strings.ReplaceAll(s, " ", ""))
 	if err != nil {
