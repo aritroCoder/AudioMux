@@ -1,0 +1,152 @@
+# There's no cgo, so build.sh cross-compiles every package on Linux; the Windows and macOS jobs then
+# test those exact files on their own native runners (and macOS adds the .dmg, which needs hdiutil).
+# Every push and PR uploads the builds as workflow artifacts. A push to main also publishes whatever
+# passed as the "latest" GitHub Release; a v* tag publishes a versioned release instead (a prerelease
+# when the tag has a -suffix, e.g. v1.0.0-rc.1).
+# The Mac app is ad-hoc signed by rcodesign, not notarized; the Windows installer is unsigned.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - &go
+        uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Packaging tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y nsis
+          go install github.com/tc-hib/go-winres@v0.3.3
+          # Without a signature, Apple-silicon Macs call the downloaded app "damaged".
+          curl -sfL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz |
+            sudo tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/rcodesign'
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: dist, path: dist, if-no-files-found: error }
+      - name: Install the .deb (its Depends must resolve) and smoke-test the installed app
+        run: |
+          sudo apt-get install -y ./dist/audiomux_*_amd64.deb
+          audiomux --headless &
+          curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/api/state
+          kill $!
+      - uses: actions/upload-artifact@v4
+        with: { name: release-linux, path: 'dist/*.deb', if-no-files-found: error }
+
+  windows:
+    needs: linux
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - *go
+      - run: go test ./...
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: Test installation, upgrade, the installed app, and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path dist\audiomux-Setup-*-x64.exe).Path
+          $dir = "$env:LOCALAPPDATA\Programs\audiomux"
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Audiomux"
+          $files = "$dir\audiomux.exe", "$dir\Uninstall.exe",
+            "$([Environment]::GetFolderPath('Programs'))\audiomux.lnk",
+            "$([Environment]::GetFolderPath('DesktopDirectory'))\audiomux.lnk"
+          foreach ($f in $files) { if (Test-Path $f) { throw "Run this on a clean runner: $f already exists" } }
+
+          foreach ($pass in 1, 2) {  # the second pass upgrades in place
+            $p = Start-Process $setup -ArgumentList /S -Wait -PassThru
+            if ($p.ExitCode) { throw "Setup pass $pass exited with $($p.ExitCode)" }
+          }
+          foreach ($f in $files) { if (!(Test-Path $f -PathType Leaf)) { throw "Setup didn't install $f" } }
+          "Installed version: $((Get-ItemProperty $key).DisplayVersion)"
+
+          $app = Start-Process "$dir\audiomux.exe" -ArgumentList '--headless' -PassThru
+          curl.exe -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/api/state
+          if ($LASTEXITCODE) { throw "The installed app didn't serve its dashboard" }
+          $app | Stop-Process -Force
+
+          Start-Process "$dir\Uninstall.exe" -ArgumentList /S -Wait
+          # The uninstaller re-runs itself from %TEMP% so it can delete itself, so poll rather than wait.
+          for ($i = 0; (Test-Path $dir) -and $i -lt 60; $i++) { Start-Sleep 1 }
+          foreach ($f in $files + $dir) { if (Test-Path $f) { throw "Uninstall left $f behind" } }
+          if (Test-Path $key) { throw "Uninstall left its Settings > Apps entry behind" }
+          "Installer passed: install, upgrade, launch, and uninstall."
+      - uses: actions/upload-artifact@v4
+        with: { name: release-windows, path: 'dist/*.exe', if-no-files-found: error }
+
+  macos:
+    needs: linux
+    runs-on: macos-15  # Apple silicon
+    steps:
+      - uses: actions/checkout@v4
+      - *go
+      - run: go test ./...
+      - uses: actions/download-artifact@v4
+        with: { name: dist, path: dist }
+      - name: Signature check and launch, then drag-to-Applications .dmg files
+        run: |
+          for zip in dist/audiomux-*-macos-*.zip; do
+            dmg=${zip%.zip}.dmg && dir=$RUNNER_TEMP/$(basename "$dmg" .dmg)
+            mkdir -p "$dir" && ditto -x -k "$zip" "$dir"
+            codesign --verify --strict --verbose=2 "$dir/audiomux.app"
+            ln -s /Applications "$dir/Applications"
+            hdiutil create -volname audiomux -srcfolder "$dir" -format UDZO "$dmg"
+          done
+          app=$RUNNER_TEMP/$(basename dist/audiomux-*-macos-arm64.zip .zip)/audiomux.app
+          "$app/Contents/MacOS/audiomux" --headless &
+          curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/api/state
+          kill $!
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    # runs even when Windows or macOS failed, so the platforms that passed still get published
+    if: >-
+      !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
+      needs.linux.result == 'success'
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: build.sh, sparse-checkout-cone-mode: false }
+      - name: The tag must match build.sh's VERSION, which names the packages and the app's version
+        if: github.ref_type == 'tag'
+        run: |
+          v=$(sed -n 's/^VERSION=//p' build.sh)
+          t=${GITHUB_REF_NAME#v}   # v1.0.0-rc.1 ships 1.0.0 packages: Windows and Apple versions can't have a -suffix
+          [ "${t%%-*}" = "$v" ] || { echo "::error::tag $GITHUB_REF_NAME but build.sh says $v"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with: { pattern: release-*, merge-multiple: true }
+      - name: Publish a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "${{ github.ref_type }}" = tag ]; then tag="${{ github.ref_name }}"; title="$tag"; flags=""
+            case $tag in *-*) flags=--prerelease;; esac
+          else
+            tag=latest; title="Latest build"; flags=--prerelease
+            gh release delete latest --yes --cleanup-tag || true   # replace the previous build
+            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/latest" || true   # else create reuses the old commit
+          fi
+          if [ "$tag" != latest ] && gh release view "$tag" > /dev/null 2>&1; then   # made on github.com first
+            gh release upload "$tag" audiomux* --clobber
+          else
+            gh release create "$tag" audiomux* --title "$title" --target "${{ github.sha }}" $flags \
+              --notes "Built from ${{ github.sha }}. The Windows installer is unsigned (SmartScreen: More info → Run anyway); the Mac app is ad-hoc signed, not notarized (see the README's platform notes)."
+          fi

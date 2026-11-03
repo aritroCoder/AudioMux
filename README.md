@@ -11,12 +11,12 @@ A desktop app for Windows, macOS and Linux that talks to the headset the way Son
 
 ## Install
 
-Pair the headset in your system's Bluetooth settings first, then install the package for your computer from `dist/` (build it with `./build.sh` if it isn't there):
+Pair the headset in your system's Bluetooth settings first, then download the package for your computer from the [Releases](https://github.com/aritroCoder/AudioMux/releases) page (or build them into `dist/` with `./build.sh`):
 
 | Computer | Package | How |
 | --- | --- | --- |
 | Windows | `audiomux-Setup-1.0.0-x64.exe` (`-arm64` for ARM PCs) | Run it. Installs for your user only (no admin prompt), adds Start menu and desktop shortcuts. Uninstall from Settings → Apps. |
-| Mac with Apple silicon | `audiomux-1.0.0-macos-arm64.zip` (`-x64` for Intel) | Unzip and drag **audiomux** to Applications. |
+| Mac with Apple silicon | `audiomux-1.0.0-macos-arm64.dmg` (`-x64` for Intel; or the `.zip`) | Open it and drag **audiomux** to Applications. |
 | Linux (Debian/Ubuntu) | `audiomux_1.0.0_amd64.deb` (`_arm64`) | `sudo apt install ./audiomux_1.0.0_amd64.deb`, then open **audiomux** from your app menu. |
 
 Open the app, pick the headset in the sidebar and press **Connect**. The sidebar decides what's supported from the control services each device advertises (the service list your OS cached when you paired it), never from its name, which anyone can change. Galaxy Buds are also checked by model number once connected. It remembers the headset and reconnects automatically. **Settings** in the sidebar turns that off, picks light, dark or system appearance, and can start the app in the background when you sign in (off by default; it uses the Run registry key on Windows, a LaunchAgent on macOS and an XDG autostart entry on Linux). Opening it again brings the existing window forward instead of starting a second copy, since only one copy can hold the headset's control channel.
@@ -53,6 +53,8 @@ There's no C compiler and no cgo: macOS (AppKit, WebKit, IOBluetooth) and Linux 
 go test ./...   # framing, sequence handshake, a full session against a fake headset, server guards
 ./build.sh      # writes the Windows installers, Mac zips and Linux .debs to dist/
 ```
+
+CI (`.github/workflows/build.yml`) runs `build.sh` on Linux, then tests the packages on Windows (install, upgrade, launch, uninstall) and macOS (signature, launch, plus the `.dmg`s). A push to `main` republishes the **Latest build** prerelease; pushing a `v*` tag whose version matches `VERSION` in `build.sh` (e.g. `v1.0.0-rc.1`) publishes that release.
 
 | File | What it does |
 | --- | --- |
