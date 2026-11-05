@@ -1,4 +1,4 @@
-# There's no cgo, so build.sh cross-compiles every package on Linux; the Windows and macOS jobs then
+# The desktop has no cgo, so build.sh cross-compiles its packages on Linux; Windows and macOS then
 # test those exact files on their own native runners (and macOS adds the .dmg, which needs hdiutil).
 # Every push and PR uploads the builds as workflow artifacts. A push to main also publishes whatever
 # passed as the "latest" GitHub Release; a v* tag publishes a versioned release instead (a prerelease
@@ -113,12 +113,52 @@ jobs:
             dist/*.zip
           if-no-files-found: error
 
+  android:
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - *go
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - name: Android toolchain
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+      - name: Persistent release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo '::error::ANDROID_KEYSTORE_B64 is missing; refusing to publish a debug-signed APK'
+            exit 1
+          fi
+      - run: sh android/build.sh
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: JNI, dashboard, permissions, settings and lifecycle smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: sh android/smoke-test.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: release-android, path: 'dist/*.apk', if-no-files-found: error }
+
   release:
     # runs even when Windows or macOS failed, so the platforms that passed still get published
     if: >-
       !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
       needs.linux.result == 'success'
-    needs: [linux, windows, macos]
+    needs: [linux, windows, macos, android]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
     steps:

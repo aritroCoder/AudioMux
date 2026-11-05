@@ -1,0 +1,81 @@
+package main
+
+/*
+#include <stdlib.h>
+*/
+import "C"
+
+import (
+	"crypto/rand"
+	"errors"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+)
+
+var androidServer struct {
+	sync.Mutex
+	url    string
+	hs     *Headset
+	resume bool
+}
+
+//export AMStart
+func AMStart(dir *C.char) *C.char {
+	androidServer.Lock()
+	defer androidServer.Unlock()
+	if androidServer.url != "" {
+		return C.CString(androidServer.url)
+	}
+	configDir = C.GoString(dir)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return C.CString("error: " + err.Error())
+	}
+	cfg := loadConfig()
+	hs := newHeadset(strings.ToUpper(cfg.Address), cfg.AutoReconnect == nil || *cfg.AutoReconnect)
+	hs.setLock(cfg.Lock)
+	hs.setTheme(cfg.Theme)
+	token := rand.Text()
+	androidServer.hs = hs
+	androidServer.url = "http://" + ln.Addr().String() + "/session/" + token
+	go http.Serve(ln, sessionHandler(handler(hs), token))
+	return C.CString(androidServer.url)
+}
+
+//export AMPause
+func AMPause() {
+	androidServer.Lock()
+	defer androidServer.Unlock()
+	if h := androidServer.hs; h != nil {
+		h.mu.Lock()
+		androidServer.resume = h.enabled
+		h.mu.Unlock()
+		h.disconnect()
+	}
+}
+
+//export AMResume
+func AMResume() {
+	androidServer.Lock()
+	defer androidServer.Unlock()
+	if h := androidServer.hs; h != nil {
+		h.mu.Lock()
+		address, auto := h.address, h.autoReconnect
+		h.mu.Unlock()
+		if androidServer.resume && auto && address != "" {
+			h.connect(address)
+		}
+		androidServer.resume = false
+	}
+}
+
+// Java owns Android's Activity and window. These desktop hooks are never used.
+func runApp(string, bool) {}
+func claimInstance() bool { return true }
+func alert(string)        {}
+func startOnBoot() bool   { return false }
+func setStartOnBoot(bool) error {
+	return errors.New("start at sign-in is only available on desktop")
+}

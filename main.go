@@ -70,7 +70,13 @@ type config struct {
 	Theme         string `json:"theme,omitempty"`
 }
 
+// Android supplies its private files directory; desktop apps keep their existing location.
+var configDir string
+
 func configPath() string {
+	if configDir != "" {
+		return filepath.Join(configDir, ".audiomux.json")
+	}
 	home, _ := os.UserHomeDir()
 	p := filepath.Join(home, ".audiomux.json")
 	if _, err := os.Stat(p); err != nil { // carry settings over from the pre-rename file

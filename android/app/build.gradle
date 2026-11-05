@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+def appVersion = file('../../build.sh').text.find(/(?m)^VERSION=(.*)$/) { full, version -> version }
+
+android {
+    namespace 'io.github.aritrocoder.audiomux'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'io.github.aritrocoder.audiomux'
+        minSdk 26
+        targetSdk 36
+        // Each CI run installs over earlier builds, including prereleases.
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName appVersion
+        testInstrumentationRunner 'io.github.aritrocoder.audiomux.SmokeTest'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+
+    signingConfigs {
+        release {
+            if (System.getenv('ANDROID_KEYSTORE')) {
+                storeFile file(System.getenv('ANDROID_KEYSTORE'))
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'audiomux'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // PRs can build a test APK; publishing requires the persistent release key.
+            signingConfig System.getenv('ANDROID_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
