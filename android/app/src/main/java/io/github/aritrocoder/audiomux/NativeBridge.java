@@ -80,7 +80,8 @@ public final class NativeBridge {
                 requireBluetooth();
                 JSONArray list = new JSONArray();
                 for (BluetoothDevice device : adapter.getBondedDevices()) {
-                    if (device.getBluetoothClass() != null && device.getBluetoothClass().getMajorDeviceClass() != 0x400) continue;
+                    int major = device.getBluetoothClass() == null ? 0 : device.getBluetoothClass().getMajorDeviceClass();
+                    if (major != 0 && major != 0x400) continue;
                     String kind = "";
                     ParcelUuid[] uuids = device.getUuids();
                     if (uuids != null) for (ParcelUuid uuid : uuids) {
