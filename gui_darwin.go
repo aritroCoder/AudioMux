@@ -41,6 +41,14 @@ func runApp(url string, background bool) {
 	}
 	var showPopover func(objc.ID, objc.SEL, nsRect, objc.ID, uint64)
 	appDelegate, err := objc.RegisterClass("AudiomuxAppDelegate", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+		{Cmd: sel("applicationShouldTerminate:"), Fn: func(objc.ID, objc.SEL, objc.ID) uint64 {
+			// Keep the main run loop available for IOBluetooth writes while releasing our fix.
+			go func() {
+				prepareShutdown()
+				post(func() { app.Send(sel("replyToApplicationShouldTerminate:"), true) })
+			}()
+			return 2 // NSTerminateLater
+		}},
 		{Cmd: sel("applicationShouldTerminateAfterLastWindowClosed:"), Fn: func(objc.ID, objc.SEL, objc.ID) bool { return false }},
 		{Cmd: sel("applicationShouldHandleReopen:hasVisibleWindows:"), Fn: func(objc.ID, objc.SEL, objc.ID, bool) bool { showMain(); return true }},
 		{Cmd: sel("windowShouldClose:"), Fn: func(_ objc.ID, _ objc.SEL, w objc.ID) bool { w.Send(sel("orderOut:"), objc.ID(0)); return false }},

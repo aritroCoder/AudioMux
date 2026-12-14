@@ -13,7 +13,7 @@
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>audiomux uses the microphone only for the "Test mic" level meter in the sidebar.</string>
+  <key>NSMicrophoneUsageDescription</key><string>audiomux uses audio input for the virtual playback loopback, Test mic and hands-free locks. Shared playback forwards the chosen virtual input to your headphones. Audio stays local.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>audiomux talks to your headphones over Bluetooth to show their battery and change their settings.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>

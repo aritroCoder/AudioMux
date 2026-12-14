@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -20,6 +21,8 @@ const afBTH, btProtoRFCOMM = 32, 3
 var (
 	ws2         = windows.NewLazySystemDLL("ws2_32.dll")
 	procConnect = ws2.NewProc("connect")
+	procIoctl   = ws2.NewProc("ioctlsocket")
+	procSelect  = ws2.NewProc("select")
 	procSend    = ws2.NewProc("send")
 	procRecv    = ws2.NewProc("recv")
 
@@ -80,27 +83,83 @@ func dial(address string, u [16]byte) (io.ReadWriteCloser, error) {
 	if err != nil {
 		return nil, dialErr(err)
 	}
-	if r, _, e := procConnect.Call(uintptr(s), uintptr(unsafe.Pointer(&sa[0])), uintptr(len(sa))); int32(r) != 0 {
+	if err := connectRFCOMM(s, &sa); err != nil {
 		windows.Closesocket(s)
-		return nil, dialErr(e)
+		return nil, connectErr(address, u, err)
 	}
 	return &winLink{s: s}, nil
 }
 
-// With the radio off (or no adapter), Winsock fails the RFCOMM socket/connect with these generic
-// codes; the address we build is always valid, so WSAEINVAL here means the radio, not our input.
-// A headset that never answers the page (off, out of range, or both multipoint slots taken by
-// other devices) fails with a timeout or host-down code instead.
+// Windows can spend a minute opening an unavailable RFCOMM channel. Bound
+// that wait without racing a blocking connect against closesocket. The
+// established link still uses blocking send/recv.
+func connectRFCOMM(s windows.Handle, sa *[30]byte) error {
+	const fionbio, soError = 0x8004667e, 0x1007
+	setNonblocking := func(on uint32) error {
+		if r, _, err := procIoctl.Call(uintptr(s), fionbio, uintptr(unsafe.Pointer(&on))); int32(r) != 0 {
+			return err
+		}
+		return nil
+	}
+	if err := setNonblocking(1); err != nil {
+		return err
+	}
+	if r, _, err := procConnect.Call(uintptr(s), uintptr(unsafe.Pointer(sa)), uintptr(len(sa))); int32(r) != 0 {
+		if !errors.Is(err, windows.WSAEWOULDBLOCK) {
+			return err
+		}
+		// Winsock fd_set with a single SOCKET. A failed connect marks
+		// exceptfds, a successful one marks writefds.
+		type fdSet struct {
+			count uint32
+			fd    windows.Handle
+		}
+		write, failed := fdSet{1, s}, fdSet{1, s}
+		timeout := windows.Timeval{Sec: 12}
+		n, _, err := procSelect.Call(0, 0, uintptr(unsafe.Pointer(&write)), uintptr(unsafe.Pointer(&failed)), uintptr(unsafe.Pointer(&timeout)))
+		switch int32(n) {
+		case -1:
+			return err
+		case 0:
+			return windows.WSAETIMEDOUT
+		}
+		if failed.count != 0 {
+			code, err := windows.GetsockoptInt(s, windows.SOL_SOCKET, soError)
+			if err != nil {
+				return err
+			}
+			if code == 0 {
+				return windows.WSAECONNREFUSED
+			}
+			return syscall.Errno(code)
+		}
+	}
+	return setNonblocking(0)
+}
+
+// For Bluetooth, WSAEHOSTDOWN can mean an RFCOMM rejection even with
+// audio playing. Check the OS link before suggesting a Bluetooth problem.
+func connectErr(address string, u [16]byte, err error) error {
+	unavailable := errors.Is(err, windows.WSAEHOSTDOWN) || errors.Is(err, windows.WSAETIMEDOUT) ||
+		errors.Is(err, windows.WSAEHOSTUNREACH) || errors.Is(err, windows.WSAEADDRINUSE) ||
+		errors.Is(err, windows.WSAECONNREFUSED)
+	if unavailable && (u == serviceUUID || u == budsUUID) && linkUp(address) {
+		return errControlUnavailable
+	}
+	return dialErr(err)
+}
+
 func dialErr(e error) error {
 	for _, c := range []error{windows.WSAEINVAL, windows.WSAENETDOWN, windows.WSAEAFNOSUPPORT} {
 		if errors.Is(e, c) {
 			return errors.New("Bluetooth is turned off on this computer")
 		}
 	}
-	for _, c := range []error{windows.WSAETIMEDOUT, windows.WSAEHOSTDOWN, windows.WSAEHOSTUNREACH} {
-		if errors.Is(e, c) {
-			return errors.New("it didn't answer. It may be off, out of range, or already connected to two other devices; disconnect one of them")
-		}
+	if errors.Is(e, windows.WSAEHOSTDOWN) || errors.Is(e, windows.WSAEADDRINUSE) {
+		return errors.New("the Bluetooth service is busy or unavailable")
+	}
+	if errors.Is(e, windows.WSAETIMEDOUT) || errors.Is(e, windows.WSAEHOSTUNREACH) {
+		return errors.New("check that the device is on, in range and connected in Windows Bluetooth settings")
 	}
 	return e
 }

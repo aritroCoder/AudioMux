@@ -130,6 +130,9 @@ func runApp(url string, background bool) {
 	}
 	var orig uintptr
 	orig, _, _ = procSetWindowLongPtr.Call(hwnd, ^uintptr(3) /* GWLP_WNDPROC */, windows.NewCallback(func(h, msg, wp, lp uintptr) uintptr {
+		if msg == 0x0016 && wp != 0 { // WM_ENDSESSION: Windows is logging off or shutting down
+			prepareShutdown()
+		}
 		if msg == wmClose && trayOK { // keep running in the tray; without one, closing quits as before
 			procShowWindow.Call(h, swHide)
 			return 0

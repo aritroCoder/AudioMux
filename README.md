@@ -7,7 +7,7 @@ An app for Windows, macOS, Linux and Android that talks to the headset the way S
 - connection status, battery, codec, firmware and which device is playing
 - noise cancelling / ambient sound (with level and focus on voice)
 - the equalizer: presets, plus the 5 bands and Clear Bass
-- **every device paired to the headset**, including which ones are connected and which one is playing. You can connect, disconnect, switch playback, forget a device, or put the headset into pairing mode, all from whichever computer you're on. **Lock** on the playing device keeps playback there. It turns on the headset's own "fixed playback device" setting (Sound Connect calls it *Fixing playback device*), so another connected device starting to play never takes the audio, not even briefly; the device shows **Locked on headset**. Headsets without that setting fall back to audiomux switching playback straight back after the jump.
+- **every device paired to the headset**, including which ones are connected and which one is playing. You can connect, disconnect, switch playback, forget a device, or put the headset into pairing mode, all from whichever computer you're on. See [Locks and blocks](#locks-and-blocks) to keep other devices from taking over.
 
 ## Install
 
@@ -20,9 +20,59 @@ Pair the headset in your system's Bluetooth settings first, then download the pa
 | Android 8.0+ (ARM64 phones and x86_64 devices) | `audiomux-1.0.0-android.apk` | Download the APK, allow installation from your browser or file manager, then open **audiomux** and allow **Nearby devices**. |
 | Linux (Debian/Ubuntu) | `audiomux_1.0.0_amd64.deb` (`_arm64`) | `sudo apt install ./audiomux_1.0.0_amd64.deb`, then open **audiomux** from your app menu. |
 
-Open the app, pick the headset in the sidebar and press **Connect**. The sidebar decides what's supported from the control services each device advertises (the service list your OS cached when you paired it), never from its name, which anyone can change. Galaxy Buds are also checked by model number once connected. It remembers the headset and reconnects automatically. **Settings** in the sidebar turns that off, picks light, dark or system appearance, and can start the app in the background when you sign in (off by default; it uses the Run registry key on Windows, a LaunchAgent on macOS and an XDG autostart entry on Linux). Opening it again brings the existing window forward instead of starting a second copy, since only one copy can hold the headset's control channel.
+Open the app, pick the headset in the sidebar and press **Connect**. The sidebar decides what's supported from the control services each device advertises (the service list your OS cached when you paired it), never from its name, which anyone can change. Galaxy Buds are also checked by model number once connected. The main dashboard shows a rotating 3D illustration of the selected headset, even offline. Drag to turn it or press pause. If no supported headset is paired, choose a model from the preview menu. The illustrations represent device families and may differ in finish and detail. Rotation starts paused if your system requests reduced motion.
+
+On Windows, macOS and Linux, select another supported headset and press **Connect** to keep both connected. The sidebar shows each headset’s status and battery. Select one in the sidebar or tray to control it. Each headset keeps its own playback lock and source blocks. Desktop builds can also [share playback](#shared-playback) across connected headsets. By default your operating system chooses the audio output.
+
+The desktop app remembers which headsets to connect at startup. **Disconnect** or **Block** removes only that headset from the startup list. **Auto-reconnect** controls retries for all headsets after a dropped connection. Android controls one headset at a time.
+
+Open **Settings** and choose a category in the sidebar or the category menu on a phone. Press **/** to search. **Esc** clears a search or closes Settings. Changes save as you make them. **Restore device defaults** asks for confirmation and lists the preferences it will reset. Pairings, Bluetooth groups, blocks and playback routing stay unchanged.
+
+In **Settings → Appearance**, choose **Dune** for warm light colors, **Eclipse** for dark indigo, or **System** to follow your device. **General** also lets you start the desktop app in the background when you sign in. Opening it again brings the existing window forward instead of starting a second copy, since only one copy can hold the headset's control channel.
+
+On Sony headsets, drag the points on the **Equalizer** curve up or down, or focus a point and use the arrow keys. Adjust **Clear Bass** separately. In **Multipoint**, open a device’s **…** menu for its Bluetooth address and the available connection and pairing actions. Select **Locked** to unlock playback.
 
 On desktop, the app also puts an icon in the notification area (the menu bar on macOS). Clicking it opens quick controls: battery, noise cancelling / ambient sound, multipoint devices, **Play here**, and Quit. While the icon is there, closing the main window keeps the app running in the background; use **Quit** in the popup (or ⌘Q on macOS) to exit. On Linux the icon needs a panel that supports StatusNotifierItem (KDE, XFCE, Cinnamon, waybar, or GNOME with the AppIndicator extension, which Ubuntu ships). Without one, closing the window quits as before.
+
+### Bluetooth sync
+
+Use **Settings → Bluetooth sync** when AudioMux is installed on more than one device and those copies should stay in sync. Sync is optional. It uses a direct Bluetooth Classic connection between apps and works without Wi-Fi, an internet connection or an account. The apps exchange status and commands. Audio stays on each device, so this feature does not align playback across computers.
+
+1. Choose a Windows, macOS or Linux computer to host the group. Pair each other computer or Android phone with it in the system Bluetooth settings. Keep the host running and in Bluetooth range.
+2. On the host, select **Create group**, then **Show code**. On each other device, enter that private code and select **Join group**. Android can join while the app is open.
+3. Select the same headset and press **Connect** in each app that should share it. AudioMux matches Bluetooth addresses automatically. The host can relay controls for two members even if it doesn't use their headset itself.
+4. Look for **Synced** on a headset controlled by another member. Use **Disconnect** to stop participating for that headset here. **Leave group** removes this installation. **End group** on the host revokes the code for everyone.
+
+When the group is online, updated apps take turns opening each headset’s control channel. If an attempt fails, another member can try while the first waits. Once one member connects, the others use that connection. Different headsets can connect in parallel. A joining device waits briefly at startup for its group before trying independently if the host is unavailable.
+
+**Bluetooth connected but controls unavailable on Windows?** The headset can accept audio while refusing control requests. AudioMux retries automatically when auto-reconnect is on. Select **Retry now** to skip the wait. An app outside the group, such as Sony Sound Connect, may keep a control session open. AudioMux cannot force that app to release it. Close the other app and retry. If controls still fail, turn the headset off and back on.
+
+**Trust the group members.** The code is a reusable group key saved in local app settings. Anyone with it in Bluetooth range may be able to join. End the group and create a new one if the code is exposed. The host relays shared headset details, including Sony's paired sources. The current controller's source blocks replace the other participants' saved blocks for that headset, including when the list is empty. Those changes remain after leaving.
+
+- **Shared controls** include battery, codec, noise control and EQ where supported. For Sony, members can also switch playback, connect or disconnect sources, lock media and edit source blocks. A group lock requires approval on the playing computer before it can start hands-free audio. Power off, pairing mode and forgetting a source require the controlling app.
+- **Local choices** include blocking a headset, auto-reconnect, appearance, hands-free settings and the playback mixer, including volume and delay.
+- **If a connection drops**, AudioMux clears the mirrored state. With auto-reconnect enabled it tries to control the headset directly. Locks belong to a live headset session and do not transfer. The group reconnects automatically when the host is reachable again. If multiple members have a direct control link, the host wins, followed by the earliest linked member.
+
+### Shared playback
+
+Connect the headsets, then open **Settings → Playback**. Choose a mode and select **Start sharing**. Sharing is off by default. It stays active in the tray and resumes after restart until you select **Stop sharing**. Sound sent to the selected output can include notifications, meetings and other apps. Audiomux processes the stereo samples locally and saves no audio.
+
+| Mode | Who hears the shared stream |
+| --- | --- |
+| **Broadcast** | Every connected headset, including new arrivals and automatic reconnects. |
+| **Private** | Only headsets marked **Allow**. Newly discovered devices start excluded. |
+| **Solo** | The preferred headset. If you enable failover, one approved backup can take over when the preferred output disappears or fails to open. The preferred output takes over again when it returns. |
+
+**For private listening use a virtual output.** A physical device chosen as the source still receives sound directly from the OS, regardless of mixer mode, playback lock, volume or mute. Audiomux labels it **Direct** and prevents a second copy from feeding back into it. **Routed** means audiomux opened a stream to that headset. A headset locked to another source is excluded from forwarding. Headsets stay registered in system settings so the audio service can reopen their outputs.
+
+- **Windows.** Choose a stereo playback source. For example, choose the Sony in Windows and in audiomux to mirror it to the Buds. For independent outputs, install a signed virtual cable such as [VB-CABLE](https://vb-audio.com/Cable/) separately. Choose its stereo playback endpoint (**CABLE Input**) in both places. You can rename it **audiomux** in Windows Sound. **App volume mixer** opens the Windows controls for routing individual apps to the cable or directly to another output. [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) can miss protected and exclusive-mode streams.
+- **Mac.** Install [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) separately. Choose it in audiomux and as the playback device for the system or your audio app. Allow audio input access when prompted. The mixer reads the selected virtual loopback and opens Core Audio queues for matching Bluetooth outputs. It never chooses a physical microphone for sharing. Audio MIDI Setup is also available for configuring native multi-output devices.
+- **Linux.** With PipeWire-Pulse or PulseAudio running, start sharing to create an **audiomux** stereo output. Select it in the system sound panel or open **Route individual apps** to move an active stream. A stream selection lasts for that stream. Audiomux removes the virtual sink when sharing stops. Manual builds need libpulse and pactl with JSON support.
+- **Android.** Open **Settings → Playback → Media output** for the Android output switcher or the system volume panel. Multiple simultaneous outputs depend on the phone's system software. The Android app does not install a driver or capture other apps' audio.
+
+Set **Volume** separately for each routed copy. To align two headsets, play a steady beat and increase **Delay** on the one you hear first. Adjustments range from 0 to 500 ms. Audiomux tracks buffer levels and adjusts the sample rate slightly to correct clock drift. Bluetooth and OS buffering can still introduce audible timing differences.
+
+Switch your apps back to a physical output before quitting or stopping sharing. A virtual cable alone sends no sound to the headphones. The installer does not change your default device, install kernel drivers or hide physical endpoints.
 
 ### Platform notes
 
@@ -33,26 +83,51 @@ On desktop, the app also puts an icon in the notification area (the menu bar on 
 
 Command-line options: `--address AC:80:0A:12:34:56`, `--background` to start in the tray without opening the window, and `--headless` to skip the window and only serve the dashboard at <http://127.0.0.1:8765/> (change the port with `--port`).
 
-## Why the connection keeps dropping
+## Locks and blocks
 
-The CH-720N's multipoint mode holds **two** devices at a time. With a phone, a Windows PC and a MacBook all paired, the three keep taking the two slots from each other. The fix is to decide which two stay connected. Use the Devices card to disconnect whichever one you aren't using. Also make sure "Connect to 2 devices simultaneously" is on, in Sony's Sound Connect app on your phone.
+- The **Block** icon beside **Connect** or **Disconnect** in the headset panel closes audiomux’s control connection to the selected headset and stops manual and automatic connection attempts until you unblock it. The headset stays visible. The operating system can still connect to it independently for audio.
+- **Block** under **Multipoint** saves a rule for that phone or computer on that Sony headset. While connected, audiomux tells the headset to disconnect the source, checks the result and retries if it returns. Pairing is preserved. Use **Unblock** on the device card or in **Settings → Blocked devices** for the current headset, even when offline. Unblocking allows future connections without initiating one.
+- **Lock** keeps media playback on the selected device while other multipoint devices stay connected. Start playback, then press **Lock** on its card. You can still pair and connect other devices. Press **Locked** to let them take over playback. A lock ends if the target disconnects, the control link drops or the app exits.
 
-Each computer or Android phone runs its own copy of audiomux. Sony’s Sound Connect app and Gadgetbridge control the same headset settings.
+Audiomux uses Sony’s fixed playback setting when available and retries if playback moves away. The WH-CH720N [can take calls on either connected device](https://helpguide.sony.net/mdr/2966/v1/en/contents/TP1000784093.html). Calls can interrupt media, and the headset may refuse to switch back until the call ends. On Android the controller address is hidden, so avoid blocking the phone running audiomux.
+
+Blocks persist locally across restarts. Source blocks are shared only when you enable [Bluetooth sync](#bluetooth-sync) for a common headset. Sony source enforcement acts on connection notifications and checks the device list every second while a rule is active. The headset can accept a connection before reporting it, and may refuse a disconnect during a call. A brief interruption is possible. For protection while audiomux is closed, use **Forget** to remove pairing or disable Bluetooth on the competing device. Galaxy Buds support blocking the headset only.
+
+### Keeping calls on the locked computer
+
+For Sony headsets, **Settings → Playback → Hands-free during Lock** is on by default on Windows and macOS. It starts automatically when you lock playback from the computer that controls the headset to that same computer. For group locks, approve hands-free mode on the playing computer. If you switch it off, audiomux remembers your choice across restarts. Check the status under **Multipoint**. The **Hands-free** label on the locked device means the stream opened. A headset can still give another call priority.
+
+- Windows opens a silent, shared [communications output](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-classic-audio) on the locked headset. This feature leaves the Windows microphone alone.
+- A Mac uses the [headset microphone](https://support.apple.com/en-ca/102217) with your permission. AudioMux discards the audio locally and only shares status. If it cannot identify the Sony input by Bluetooth address, it leaves other microphones alone.
+- Hands-free mode reduces playback to mono call quality. **Before joining a meeting**, choose **Use stereo** in the tray or turn off **Hands-free during Lock**. The media lock stays in place. Turning off the setting also affects future locks.
+- To keep Android phone calls off the headset while using stereo, open the headset’s Bluetooth settings on the phone, disable **Calls** and leave **Audio** enabled if separate switches are available. Audiomux leaves phone settings unchanged.
+
+### Locking playback from another device
+
+Use the same [Bluetooth group](#bluetooth-sync) for Windows to Mac, Mac to Mac, or other group members. Update AudioMux on all participating devices, including the group host. No Wi-Fi or second pairing code is needed.
+
+1. Select **Connect** for the same Sony headset in each app. Start playback on the Mac or Windows PC you want to keep playing.
+2. In **Multipoint** on any member, select **Lock** on the playing computer’s card. This locks media immediately.
+3. For hands-free mode, open AudioMux on the playing computer, select the headset and choose **Allow microphone** on Mac or **Use hands-free** on Windows. If the option is missing, check **Settings → Playback → Hands-free during Lock** on that computer. Allow microphone access in macOS if prompted.
+
+Approval applies to this lock only. **Use stereo** stops the group’s hands-free stream while keeping the media lock and your saved preference. Unlocking, leaving the group or losing the group connection also stops the stream. A new lock needs fresh approval.
 
 ## Galaxy Buds
 
-Pick the earbuds in the sidebar and press **Connect**, just as with the Sony; audiomux tries the Sony control service and then Samsung's (`2E73A4AD-332D-41FC-90E2-16BEF06523F2`) on its own. For Buds it shows battery per earbud and for the case, the model and firmware build, noise cancelling / ambient / off with the ambient level, and the six equalizer presets. Buds don't share their paired-device list, so the Multipoint and Devices cards are hidden, and they can't be switched off remotely. The Buds Core ignores ambient-level commands, so it gets no level slider. Buds only switch noise modes with both earbuds in, unless "noise controls with one earbud" is on in Galaxy Wearable; audiomux says so when that's why a mode didn't change. The protocol and byte layouts come from [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient). Buds+, Buds Live and the original Buds use different layouts and aren't supported.
+Pick the earbuds in the sidebar and press **Connect**, just as with the Sony; audiomux tries the Sony control service and then Samsung's (`2E73A4AD-332D-41FC-90E2-16BEF06523F2`) on its own. For Buds it shows battery per earbud and for the case, the model and firmware build, noise cancelling / ambient / off with the ambient level, and the six equalizer presets. Buds don't share their paired-device list, so the Multipoint panel is hidden, and they can't be switched off remotely. The Buds Core ignores ambient-level commands, so it gets no level slider. Buds only switch noise modes with both earbuds in, unless "noise controls with one earbud" is on in Galaxy Wearable; audiomux says so when that's why a mode didn't change. The protocol and byte layouts come from [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient). Buds+, Buds Live and the original Buds use different layouts and aren't supported.
 
-## Why there's no "driver"
+## Bluetooth control and audio routing
 
-The headset doesn't need one. Its audio (A2DP / hands-free) already runs on the Bluetooth drivers built into Windows, macOS and Linux, which is why Sony doesn't ship any. Its settings live behind a separate Sony protocol on an RFCOMM serial channel (service `956C7B26-D49A-4BA8-B03F-B17D393CB6E2`). This app is a client for that protocol. The byte layouts come from the reverse-engineering work in [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) and [mos9527/SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient), checked against a real WH-CH720N on firmware 1.1.4. It ignores the noise-control query the docs describe (sub-type `0x15`) and answers `0x17`, so the app asks for both.
+Bluetooth control uses the operating system’s existing drivers. Virtual audio routing is optional. Audiomux manages Sony headset settings over a separate RFCOMM serial channel (service `956C7B26-D49A-4BA8-B03F-B17D393CB6E2`). The byte layouts come from the reverse-engineering work in [Gadgetbridge](https://codeberg.org/Freeyourgadget/Gadgetbridge) and [mos9527/SonyHeadphonesClient](https://github.com/mos9527/SonyHeadphonesClient), checked against a real WH-CH720N on firmware 1.1.4. It ignores the noise-control query the docs describe (sub-type `0x15`) and answers `0x17`, so the app asks for both.
 
 ## Build and test
 
 The desktop app needs no C compiler or cgo: macOS (AppKit, WebKit, IOBluetooth) and Linux (GTK, WebKitGTK) are reached through [purego](https://github.com/ebitengine/purego), and Windows through [go-webview2](https://github.com/jchv/go-webview2), so the desktop platforms cross-compile from one Linux machine. Packaging needs Go 1.26+, [go-winres](https://github.com/tc-hib/go-winres) (`go install github.com/tc-hib/go-winres@v0.3.3`), `makensis` (NSIS), `zip` and `dpkg-deb`. [rcodesign](https://github.com/indygreg/apple-platform-rs) is optional and ad-hoc signs the Mac app; without a signature, Apple-silicon Macs call a downloaded app "damaged".
 
 ```sh
-go test ./...   # framing, sequence handshake, a full session against a fake headset, server guards
+go test -race ./...    # protocol, routing, simulated clock drift, policy and HTTP tests
+sh scripts/test-playback.sh  # Linux, isolated PulseAudio sinks and per-app routing
+node scripts/test-mixer.cjs  # Dashboard interactions, requires Playwright with Chromium
 ./build.sh      # writes the Windows installers, Mac zips and Linux .debs to dist/
 ```
 
@@ -64,7 +139,14 @@ CI (`.github/workflows/build.yml`) builds Android independently, checks lint, AP
 | --- | --- |
 | `protocol.go` | Sony frame format, commands, and parsing of replies |
 | `buds.go` | The same for Galaxy Buds, plus their session start-up |
-| `headset.go` | Connection loop, keepalive, reconnect, ACK/sequence handling |
+| `headsets.go` | Desktop controller registry, saved connections and per-headset commands |
+| `playback*.go` | Shared playback and WASAPI, Core Audio and PipeWire-Pulse adapters |
+| `mixer.go` | Per-device gain, delay, clock drift compensation and saved routing choices |
+| `headset.go` | Connection loop, keepalive, reconnect, playback lock and ACK/sequence handling |
+| `call_output*.go` | Hands-free lock lifecycle, Windows shared output and macOS input |
+| `sync*.go` | Bluetooth group pairing, platform listeners, shared headset state and command forwarding |
+| `policy.go` | Saved headset and source blocks, automatic disconnection of blocked sources |
+| `models.js` | Offline headset and earbud geometry, rendering and rotation controls |
 | `transport_*.go` | Bluetooth RFCOMM per OS: BlueZ sockets, Winsock, IOBluetooth |
 | `main.go` | Local HTTP server on a random loopback port (DNS-rebinding and CSRF guards) |
 | `android/`, `bridge_android.c` | Android app, BluetoothSocket bridge, APK packaging and emulator smoke test |
@@ -74,6 +156,7 @@ CI (`.github/workflows/build.yml`) builds Android independently, checks lint, AP
 
 ## Status
 
+- **Bluetooth sync** has automated tests with three app instances, simulated headset links, and a private D-Bus session for Linux profile registration. Physical Bluetooth connections between apps have not been tested yet.
 - **Windows:** tested end to end against a real WH-CH720N (firmware 1.1.4), including the installer, the native window and the single-instance check. Status, battery, codec, firmware, noise control, EQ and the paired-device list all work.
 - **Galaxy Buds:** tested on Windows against a real Buds Core (firmware R410XXU0AYI2): connection, model, firmware, battery, noise modes and EQ presets work. Other Buds models follow GalaxyBudsClient's layouts and haven't been run against hardware.
 - **Android:** builds the shared Go protocol engine and native Bluetooth bridge. CI checks launch and API behavior on an emulator; physical headset connections have not been verified on Android.

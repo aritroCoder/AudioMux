@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>audiomux · Dune and Eclipse</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font-sans,"Segoe UI",system-ui,sans-serif);color:var(--foreground,#706d72)}
+main{max-width:1220px;margin:auto}
+figure{margin:0 0 24px;container-type:inline-size}
+figure:last-child{margin-bottom:0}
+figcaption,.row,.inline,.brand,.chip,.tag,.tool,.headset,.mode,.shelf,.metric,.button,.device,.scope{display:flex;align-items:center}
+figcaption{gap:9px;margin:0 0 10px;font-size:13px}
+figcaption b{font-size:15px;letter-spacing:-.02em;font-weight:620}
+figcaption .kind{color:var(--muted-foreground,#827f85)}
+.swatches{display:flex;gap:5px;margin-left:auto}
+.swatches i{width:14px;height:14px;border-radius:50%;border:1px solid #8883}
+figure{
+ --base:#d9cfc2;--side:#d1c4b5;--panel:#e7ded1;--ink:#352e2b;--soft:#675b52;--mut:#73665d;--line:#49332322;--rim:#fff8e84d;
+ --accent:#984527;--on:#fff2da;--chip:#eadfd0;--hilite:#f3e8d755;--low:#48351d0c;--track:#c8b7a4;--green:#246451;
+ --hero:#352827;--met:#543d33;--shine:#ffe9be;--eq:#b3542e;--art:#d6a984;--dot:#318366;--glow:#fbecda;--ic:#e2c6ab;
+}
+figure.dark{
+ --base:#121521;--side:#181b29;--panel:#1f2334;--ink:#e5e7f7;--soft:#b5b8cf;--mut:#a6aac2;--line:#c8cfff1e;--rim:#c4c5f012;
+ --accent:#bba8fc;--on:#261e40;--chip:#333249;--hilite:#a2a8dd14;--low:#080c1b4a;--track:#41465f;--green:#8edfc8;
+ --hero:#f1eaff;--met:#d3cde9;--shine:#ebdaff;--eq:#baa2ff;--art:#353559;--dot:#7befc6;--glow:#262a40;--ic:#3a3655;
+}
+.app{font:500 15px/1.35 "Inter","Segoe UI",Arial,sans-serif;letter-spacing:-.012em;background:var(--base);color:var(--ink);display:grid;grid-template-columns:203px minmax(0,1fr);border-radius:var(--radius,18px);overflow:hidden;position:relative;isolation:isolate;border:1px solid var(--line);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button{font:inherit;letter-spacing:inherit;cursor:pointer;border:0;background:none;padding:0;color:inherit}
+button:hover{filter:brightness(1.08);background-color:var(--hilite)}
+button:focus-visible,canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{flex:none;display:block}
+.row{justify-content:space-between;gap:8px}
+.inline{gap:8px}
+.grow{flex:1}
+aside{padding:24px 13px 18px;background:var(--side);display:flex;flex-direction:column;gap:6px;border-right:1px solid var(--line)}
+.brand{font-size:24px;letter-spacing:-1.25px;font-weight:700;gap:9px;margin:1px 7px 29px}
+.brand svg{color:var(--accent)}
+.scope{justify-content:space-between;font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:1.6px;color:var(--mut);padding:0 10px;margin-bottom:3px}
+.icon{display:grid;place-items:center;width:30px;height:30px;border-radius:50%}
+.headset,.tool{gap:10px;border-radius:13px;padding:12px 10px;text-align:left}
+.headset{font-size:14px;font-weight:600;line-height:1.35;min-width:0;letter-spacing:-.025em;border:1px solid transparent;position:relative}
+.headset.selected{background:var(--panel);border-color:var(--rim);box-shadow:0 3px 9px #1d0b1409}
+.headset svg{color:var(--soft)}
+.headset.selected svg{color:var(--accent)}
+.headset small,.device small{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--mut);margin-top:4px;letter-spacing:0}
+.headset:first-of-type small{color:var(--green)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--dot)}
+.tool{font-size:15px;gap:12px;color:var(--soft);padding:10px 12px;font-weight:500}
+.tool:hover{color:var(--ink)}
+.rule{height:1px;background:var(--line);margin:9px 10px}
+.content{min-width:0;padding:18px;display:grid;gap:15px;grid-template-columns:1fr 1.09fr}
+.hero,.panel{border-radius:20px;position:relative;min-width:0;overflow:hidden;box-shadow:inset 0 0 0 1px var(--rim),0 3px 10px #19222204}
+.hero,.sources{grid-column:1/-1}
+.hero{isolation:isolate;color:var(--hero);background:var(--art);height:276px;display:flex;align-items:center}
+.land{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
+.hero:after{content:"";position:absolute;inset:0;border-radius:inherit;border:1px solid var(--rim);pointer-events:none}
+.heroText{padding-left:33px;position:relative;z-index:1;pointer-events:none}
+.tag{font-size:12px;letter-spacing:1.45px;font-weight:650;gap:9px;text-transform:uppercase;color:var(--met)}
+.tag .dot{box-shadow:0 0 0 4px #50978320;margin-left:3px;width:8px;height:8px}
+h1,h2{margin:0;font-weight:600}
+h1{font-size:45px;letter-spacing:-2.2px;line-height:1.13;margin:14px 0 13px}
+.metric{gap:14px;color:var(--met);font-size:15px;font-weight:550}
+.metric i{width:1px;height:14px;background:currentColor;opacity:.25}
+.metric span{display:flex;align-items:center;gap:7px}
+.metric span:first-child{color:var(--hero)}
+.heroActions{display:flex;gap:8px;align-items:center;margin-top:31px;pointer-events:auto}
+.heroActions button,.spin{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:550;border-radius:99px;height:38px;padding:0 16px;background:#fff1da45;border:1px solid #5e361826;backdrop-filter:blur(10px)}
+.heroActions .circle,.spin{width:38px;padding:0}
+.dark .heroActions button,.dark .spin{background:#28294488;border-color:#c5c2ff42}
+.heroActions button:hover,.spin:hover{background:var(--panel);color:var(--ink)}
+.turn{width:307px;position:absolute;left:71%;top:48%;transform:translate(-50%,-50%)}
+.model{display:block;width:100%;filter:drop-shadow(1px 5px 5px #2a141b2b);touch-action:pan-y;cursor:grab;transform:rotate(10deg)}
+.dark .model{filter:brightness(1.22) saturate(.9) drop-shadow(1px 6px 6px #19162f63)}
+.model:active{cursor:grabbing}
+.spin{position:absolute;bottom:15px;right:15px;width:33px;height:33px;color:#f5ebdf;background:#29242f66;border-color:#ffffff45}
+.panel{padding:21px 22px;background:var(--panel)}
+h2{letter-spacing:-.65px;font-size:20px}
+.cap{color:var(--mut);font-size:13px}
+.button{border-radius:99px;padding:0 12px;height:32px;font-size:13px;gap:6px;font-weight:550;color:var(--soft);border:1px solid var(--line);background:var(--hilite);justify-content:center}
+.button:hover,.chip:hover,.mode:hover{border-color:var(--accent)}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0 19px}
+.mode{font-size:14px;flex-direction:column;gap:9px;justify-content:center;min-height:78px;background:var(--low);border:1px solid var(--line);border-radius:13px;font-weight:550;color:var(--soft)}
+.mode.active{color:var(--on);background:var(--accent);border-color:transparent}
+.mode svg{width:25px;height:25px}
+.level{font-size:14px;margin:10px 0;gap:12px}
+input[type=range]{appearance:none;min-width:0;margin:0;height:5px;border-radius:9px;width:42%;background:linear-gradient(to right,var(--accent) var(--amt),var(--track) var(--amt));cursor:pointer}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--panel)}
+.switch{height:21px;width:36px;border-radius:16px;background:var(--track);padding:3px}
+.switch:before{content:"";display:block;width:15px;height:15px;border-radius:50%;background:var(--panel);transition:transform .18s}
+.switch.on{background:var(--accent)}
+.switch.on:before{transform:translateX(15px);background:var(--on)}
+.curve{width:100%;margin-top:11px;display:block;overflow:visible}
+.bandtext{font:500 13px "Inter","Segoe UI",Arial,sans-serif;fill:var(--soft);text-anchor:middle}
+.ear{align-items:center;gap:18px;margin-top:11px}
+.bass{font-size:14px;white-space:nowrap}
+.bass b{font-weight:600;color:var(--accent)}
+.sources{padding-bottom:13px}
+.shelf{gap:11px}
+.shelf .cap{border-left:1px solid var(--line);padding-left:12px}
+.device{gap:12px;padding:14px 0 10px}
+.device+.device{border-top:1px solid var(--line)}
+.device .kindIcon{display:grid;place-items:center;border-radius:14px;background:var(--low);color:var(--soft);width:42px;height:42px}
+.device.active .kindIcon{color:var(--accent);background:var(--ic)}
+.device strong{display:block;font-size:15px;font-weight:600}
+.device small{font-size:13px;margin-top:2px}
+.playing{color:var(--green);font-weight:550;display:inline-flex;align-items:center;gap:5px}
+.device .button{height:34px;min-width:89px}
+.locked{background:var(--accent);color:var(--on);border-color:transparent}
+.device .icon{color:var(--mut)}
+.device .icon:hover{background:var(--low)}
+.pop{position:absolute;z-index:4;right:19px;bottom:20px;max-width:80%;background:var(--ink);color:var(--base);border-radius:14px;box-shadow:0 6px 20px #18111f22;padding:13px 17px;font-size:14px}
+[hidden]{display:none!important}
+@container(max-width:545px){
+.app{display:block}
+aside{padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.brand{grid-column:1/-1;margin:0 0 6px 5px;font-size:20px}
+.headset{font-size:12px;padding:9px 6px;gap:5px}
+.headset svg{width:19px}
+.headset small{font-size:10px}
+.scope,.grow,.tool,.rule{display:none}
+.content{padding:10px;gap:10px;display:block}
+.panel{padding:16px;margin-top:10px}
+.hero{height:233px;align-items:start}
+.land{object-fit:cover;object-position:71% 50%}
+.hero:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#e7c5a9fa 0%,#e7c5a9c9 29%,transparent 64%)}
+.dark .hero:before{background:linear-gradient(90deg,#24243dfc 0%,#24243dd9 29%,transparent 64%)}
+.heroText{padding:18px 0 0 17px}
+.tag,.metric{font-size:11px;gap:7px}
+h1{font-size:26px;letter-spacing:-1px;margin:9px 0}
+.turn{width:min(48%,214px);top:58%;left:72%}
+.heroActions{margin-top:88px;gap:4px}
+.heroActions button{height:29px;font-size:11px;padding:0 9px;gap:4px}
+.heroActions button svg{width:13px}
+.heroActions .circle{width:29px}
+.spin{width:25px;height:25px;right:8px;bottom:8px}
+.shelf .cap{display:none}
+.device{gap:6px}
+.device strong{font-size:13px}
+.device small,.button{font-size:11px}
+.device .button{min-width:0;padding:0 9px}
+.mode{font-size:12px}
+.device .kindIcon{width:30px;height:34px}
+.device .icon{width:20px}
+.tool:last-child{display:flex;position:absolute;right:9px;top:8px;font-size:0;gap:0}
+@container (max-width:340px){.call{display:none}.headset{font-size:11px}.headset svg{width:15px}.mode{font-size:11px}.heroActions button{padding:0 7px}.meter{gap:4px}}
+}
+</style></head>
+<body>
+<main>
+<figure><figcaption><b>Dune</b><span class="kind">Light</span><div class="swatches"></div></figcaption></figure>
+<figure class="dark"><figcaption><b>Eclipse</b><span class="kind">Dark</span><div class="swatches"></div></figcaption></figure>
+</main>
+<script>
+// Small offline turntable for the dashboard. Generate the mesh once per
+// selection. A depth buffer lets WebViews without WebGL draw the same model.
+window.modelViewer = (canvas, spin) => {
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  const {width, height} = canvas;
+  const frame = context.createImageData(width, height), depth = new Float32Array(width * height);
+  const {sin, cos, PI} = Math;
+  const vertices = [], faces = [];
+  const signedPow = (x, p) => Math.sign(x) * Math.abs(x) ** p;
+  const shell = [64, 77, 100, 45], edge = [115, 130, 150, 85], pad = [43, 48, 59, 22];
+  const black = [17, 19, 26, 8], pearl = [209, 214, 221, 80], chrome = [143, 155, 172, 150];
+
+  // Join successive elliptical cross-sections. Average adjacent tangents for
+  // smooth normals, keeping separate surfaces at seams and sharp edges.
+  function sweep(rows, point, material, sides = 32) {
+    const base = vertices.length;
+    const at = (i, j) => base + i * sides + (j + sides) % sides;
+    for (let i = 0; i <= rows; i++) {
+      for (let j = 0; j < sides; j++) {
+        vertices.push({p: point(i, j * 2 * PI / sides), material});
+        if (i) {
+          const a = at(i-1,j), b = at(i-1,j+1), c = at(i,j), d = at(i,j+1);
+          faces.push([a,b,c], [c,b,d]);
+        }
+      }
+    }
+    const diff = (a, b) => vertices[a].p.map((v, k) => v - vertices[b].p[k]);
+    for (let i = 0; i <= rows; i++) {
+      for (let j = 0; j < sides; j++) {
+        const [a,b,c] = diff(at(i,j+1), at(i,j-1));
+        const [x,y,z] = diff(at(Math.min(i+1, rows),j), at(Math.max(i-1,0),j));
+        const n = [b*z-c*y, c*x-a*z, a*y-b*x], len = Math.hypot(...n) || 1;
+        vertices[at(i,j)].n = n.map(v => v / len);
+      }
+    }
+  }
+
+  function oval(transform, material, x, y, z, rx, ry, rz, power = 1, sides = 24) {
+    sweep(14, (i, u) => {
+      const v = (i/14 - .5) * 3.14, r = signedPow(cos(v), power);
+      return transform(x + rx*signedPow(sin(v), power), y + ry*r*signedPow(cos(u), power), z + rz*r*signedPow(sin(u), power));
+    }, material, sides);
+  }
+
+  function headphones() {
+    // Arched band, underside padding, telescoping rails and swivel joints.
+    function band(start, end, radius, thickness, halfWidth, material) {
+      sweep(48, (i, u) => {
+        const t = start + (end-start)*i/48;
+        const r = radius + thickness*signedPow(cos(u), .58);
+        return [r*sin(t), .104 + r*cos(t), halfWidth*signedPow(sin(u), .58)];
+      }, material, 16);
+    }
+    band(-1.6, 1.6, .735, .033, .092, shell);
+    band(-.91, .91, .69, .049, .093, pad);
+    for (const side of [-1, 1]) {
+      band(side*1.24, side*1.46, .736, .036, .095, edge);
+      band(side*1.465, side*1.718, .736, .043, .105, shell);
+      const hinge = (x,y,z) => [side*x,y,z];
+      oval(hinge, black, .735,-.022,0, .037,.068,.081,.55);
+      oval(hinge, shell, .727,-.113,0, .065,.069,.112,.52);
+      // Tip the cups inwards at the bottom.
+      const cup = (x,y,z) => [side*(.64 + .98*x + .192*y), -.405 + .98*y - .192*x, z];
+      function profile(material, rings) {
+        sweep(rings.length-1, (i, u) => {
+          const [x,r] = rings[i];
+          return cup(x, .465*r*signedPow(cos(u), .91), .363*r*signedPow(sin(u), .91));
+        }, material, 48);
+      }
+      profile(black, [[-.136,.001],[-.13,.61],[-.1,.95],[-.035,.969],[0,.95]]);
+      profile(pad, [[-.11,.53],[-.19,.5],[-.252,.54],[-.276,.61],[-.284,.73],[-.272,.88],
+        [-.235,.969],[-.18,1],[-.101,.99],[-.071,.95],[-.063,.84]]);
+      profile(shell, [[-.072,.88],[-.067,.963],[-.05,.985],[-.028,.977],[-.022,.945]]);
+      profile(shell, [[-.018,.944],[.004,.973],[.06,.938],[.111,.854],[.141,.74],[.15,.627]]);
+      profile(black, [[.136,.72],[.151,.7],[.159,.67]]);
+      profile(shell, [[.151,.69],[.168,.68],[.188,.623],[.212,.48],[.228,.26],[.232,.001]]);
+      oval(cup, black, .197,.204,0, .013,.013,.06,.65,16);
+      oval(cup, edge, .095,.335,0, .03,.04,.103,.5,16);
+      for (const z of [-.105,0,.105]) {
+        oval(cup, black, .043,-.416 + Math.abs(z)*.24,z, .027,.022,.04,.52,12);
+      }
+      if (side === 1) oval(cup, [83,195,249,55], .142,-.315,0, .014,.014,.015);
+    }
+  }
+
+  function earbuds(model) {
+    const stem = /Buds\s*[34]/i.test(model), blade = /Buds\s*4/i.test(model);
+    const wing = !stem && /Core|FE/i.test(model), pro = /Pro/i.test(model);
+    const body = stem ? pearl : wing ? shell : [117, 115, 155, pro ? 48 : 115];
+    for (const side of [-1,1]) {
+      const turn = side === 1 ? 1.06 : -.52, tilt = side === 1 ? -.22 : -.34;
+      const bud = (x,y,z) => {
+        const radial = x*cos(turn) - z*sin(turn);
+        return [side*(.60 + radial*cos(tilt) - y*sin(tilt)), y*cos(tilt) + radial*sin(tilt) + (stem ? .31 : -.06) - side*.105,
+          z*cos(turn) + x*sin(turn) + side*.09];
+      };
+      // Housing, faceplate, microphone and charging contacts.
+      oval(bud, body, 0,0,0, .322,.37,.353,.88);
+      oval(bud, stem ? chrome : black, .151,.025,0, .153,.31,.316,.86);
+      oval(bud, body, .198,.026,0, wing ? .119 : .155,.308,.316,wing ? .6 : .86);
+      oval(bud, black, wing ? .305 : .33,.148,.077, .021,.023,.058,.62,16);
+      oval(bud, black, -.218,-.132,.218, .045,.059,.036);
+      for (const z of [-.058,.058]) oval(bud, [200,160,88,95], -.23,-.252,z, .025,.02,.024);
+      if (wing) oval(bud, pad, .09,.305,-.118, .089,.18,.217,.76);
+      if (!stem || pro || /FE/i.test(model)) {
+        // Angled silicone tip with recessed acoustic opening.
+        const tip = (x,y,z) => bud(-.25 + x*.91 - y*.4, -.10 + .4*x + y*.91, z);
+        oval(tip, black, -.067,0,0, .162,.147,.151);
+        oval(tip, stem ? pearl : pad, -.135,0,0, .146,.202,.206,.86);
+        oval(tip, black, -.276,0,0, .018,.098,.098);
+      }
+      if (stem) {
+        const stick = (x,y,z) => bud(.241+x, -.444+y, -.093+z+.24*y);
+        oval(stick, body, 0,0,0, .11,.56,.119,.35);
+        oval(stick, blade ? chrome : body, .087,0,0, .046,.552,.107,.32);
+        if (pro) oval(stick, [236,248,255,75], .134,-.183,0, .007,.29,.012,.4,12);
+        oval(stick, black, .055,-.55,0, .05,.012,.046);
+      }
+    }
+  }
+
+  // Rasterize shaded triangles at twice the display resolution.
+  function triangle(a,b,c) {
+    const x0 = Math.max(0, Math.ceil(Math.min(a.x,b.x,c.x))), x1 = Math.min(width-1, Math.max(a.x,b.x,c.x));
+    const y0 = Math.max(0, Math.ceil(Math.min(a.y,b.y,c.y))), y1 = Math.min(height-1, Math.max(a.y,b.y,c.y));
+    const bx = b.x-a.x, by = b.y-a.y, cx = c.x-a.x, cy = c.y-a.y;
+    const det = bx*cy - cx*by;
+    if (Math.abs(det) < .001) return;
+    const pixels = frame.data, m = a.material;
+    for (let y=y0; y<=y1; y++) {
+      for (let x=x0; x<=x1; x++) {
+        const v = ((x-a.x)*cy - (y-a.y)*cx)/det, w = ((y-a.y)*bx - (x-a.x)*by)/det, u = 1-v-w;
+        if (u<0 || v<0 || w<0) continue;
+        const z = u*a.z + v*b.z + w*c.z, index = y*width+x;
+        if (z < depth[index]) continue;
+        depth[index] = z;
+        const light = u*a.light + v*b.light + w*c.light, gloss = u*a.gloss + v*b.gloss + w*c.gloss;
+        for (let i=0; i<3; i++) pixels[index*4+i] = m[i]*light + gloss;
+        pixels[index*4+3] = 255;
+      }
+    }
+  }
+
+  let angle = -.65, key = "", visible = true, paused = false, drag, timer, last;
+  function draw() {
+    const s = sin(angle), c = cos(angle);
+    depth.fill(-Infinity);
+    frame.data.fill(0);
+    for (const v of vertices) {
+      const [x,y,z] = v.p, [nx,ny,nz] = v.n;
+      const forward = c*z - s*x;
+      v.z = .978*forward + .208*y;
+      const scale = 182 / (1-v.z*.13);
+      v.x = width/2 + scale*(c*x + s*z);
+      v.y = height*.475 - scale*(.978*y - .208*forward);
+      const f = c*nz - s*nx, sign = Math.sign(.978*f + .208*ny);
+      const X = sign*(c*nx + s*nz), Y = sign*(.978*ny - .208*f), Z = sign*(.978*f + .208*ny);
+      v.light = .47 + .62*Math.max(0, -.52*X+.77*Y+.37*Z) + .2*Z + .12*Y;
+      v.gloss = v.material[3]*(Math.max(0, -.39*X+.57*Y+.72*Z)**20 + .38*(1-Z)**3 +
+        .55*Math.max(0, .83*X+.47*Y+.3*Z)**12);
+    }
+    for (const [a,b,c] of faces) triangle(vertices[a],vertices[b],vertices[c]);
+    context.putImageData(frame, 0, 0);
+  }
+
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  paused = reduced.matches;
+  function tick(now) {
+    if (now - last >= 1000/24) {
+      angle += .00024 * Math.min(100, now-last);
+      last = now;
+      draw();
+    }
+    timer = requestAnimationFrame(tick);
+  }
+  function update() {
+    cancelAnimationFrame(timer);
+    spin.title = paused ? "Rotate model" : "Pause rotation";
+    spin.setAttribute("aria-label", spin.title);
+    spin.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="' +
+      (paused ? "M4 2L14 8L4 14Z" : "M4 2H7V14H4ZM9 2H12V14H9Z") + '"/></svg>';
+    if (!key || !visible || document.hidden) return;
+    draw();
+    last = performance.now();
+    if (!paused && drag == null) timer = requestAnimationFrame(tick);
+  }
+  spin.onclick = () => { paused = !paused; update(); };
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); drag = e.clientX; update(); };
+  canvas.onpointermove = e => {
+    if (drag == null) return;
+    angle += (e.clientX-drag)*.018;
+    drag = e.clientX;
+    draw();
+  };
+  canvas.onlostpointercapture = () => { drag = null; update(); };
+  document.addEventListener("visibilitychange", update);
+  reduced.addEventListener?.("change", () => { paused = reduced.matches; update(); });
+  if (window.IntersectionObserver) new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    update();
+  }).observe(canvas);
+  return (kind, model) => {
+    const next = kind ? kind + model : "";
+    if (key === next) return;
+    key = next;
+    vertices.length = faces.length = 0;
+    angle = kind === "galaxy" ? -.11 : -.65;
+    canvas.parentElement.classList.toggle("compact", kind === "galaxy" && !/Buds\s*[34]/i.test(model));
+    if (kind === "sony") headphones();
+    if (kind === "galaxy") earbuds(model);
+    canvas.setAttribute("aria-label", "3D model of " + (model || (kind === "sony" ? "Sony headphones" : "Galaxy Buds")));
+    update();
+  };
+};
+
+</script>
+<script>
+// Draw the same imagined shoreline in two different kinds of light.
+function landscape(canvas, night) {
+ const ctx=canvas.getContext('2d'), W=840,H=276, A=596, B=126, y0=213, tau=2*Math.PI;
+ canvas.width=W*2;canvas.height=H*2;ctx.scale(2,2);
+ let state=1129; const rand=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
+ const color=(day,dark)=>night?dark:day;
+ const grad=(g,cs)=>{cs.forEach((v,i)=>g.addColorStop(i/(cs.length-1),v));return g};
+ const sky=(cs,y=0,end=H)=>grad(ctx.createLinearGradient(0,y,0,end),cs);
+ const fill=(paint,x=0,y=0,w=W,h=H)=>{ctx.fillStyle=paint;ctx.fillRect(x,y,w,h)};
+ const circle=(x,y,r,paint)=>{ctx.fillStyle=paint;ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fill()};
+ const light=(x,y,r,cs)=>fill(grad(ctx.createRadialGradient(x,y,0,x,y,r),cs));
+ fill(sky(color(['#ae9a96','#d79d88','#e9ad81','#f6cb96','#df9272'],['#14152e','#323166','#655299','#c684a9','#6c5d9c']),0,y0+42));
+ light(A,B,304,color(['#ffe5a9','#ffb478a8','#fd916300'],['#b6cbff','#936ffa87','#846ae000']));
+ for(let i=0;i<420;i++){
+   let x=rand()*W,y=rand()*204;
+   ctx.globalAlpha=rand()*(night?.82:.68);
+   circle(x,y,.16+rand()**4*.92,'#fff4de');
+ }
+ ctx.globalAlpha=1;
+ // Fine arcs, tiny bright satellites and a few long-exposure stars.
+ for(const [r,ry,ang] of [[219,56,-.28],[254,83,-.28],[174,174,0]]){
+  ctx.beginPath();ctx.ellipse(A,B,r,ry,ang,0,tau);ctx.strokeStyle=color('#ffebc989','#dad6ff73');ctx.lineWidth=.65;ctx.stroke();
+ }
+ for(const [x,y,r] of [[411,69,5],[749,48,4],[366,128,2.5],[680,22,2],[785,118,4.5],[464,30,2.5]]){
+   light(x,y,r*2.7,['#fff4d555','#fffae900']);
+   ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x-.6,y-.7);ctx.lineTo(x,y-1.55*r);ctx.lineTo(x+.6,y-.7);ctx.lineTo(x+r,y);ctx.lineTo(x+.6,y+.7);ctx.lineTo(x,y+1.55*r);ctx.lineTo(x-.6,y+.7);ctx.closePath();ctx.fillStyle='#fff4dd';ctx.fill();
+ }
+ circle(787,62,12,grad(ctx.createRadialGradient(781,57,1,788,64,13),color(['#ffdbaf','#c9755c','#995553'],['#eddcff','#8d81cb','#4b457f'])));
+ circle(383,155,3,'#ffebc9');
+ // A luminous disc with soft limb shading.
+ light(A,B,164,color(['#ffe4aa','#ffdeb185','#ffb47800'],['#c5cbff','#c1b4ff80','#9c88ff00']));
+ circle(A,B,103,sky(color(['#ffebba','#ffe2b3','#f9bd83'],['#d9d9ff','#b7b1fa','#b18bdc']),23,217));
+ ctx.beginPath();ctx.arc(A,B,108.5,0,tau);ctx.lineWidth=.85;ctx.strokeStyle=color('#ffe9b790','#ded5ff8c');ctx.stroke();
+ // Layered ridgelines, with a few lit edges and haze between them.
+ const ridges=color([['#bc7766','#eeae7d'],['#ac5e50','#dd8e66'],['#89473f','#c86c4d'],['#653437','#964539'],['#4a3136','#7e3c36']],[['#7663a8','#c38bc2'],['#5b4c90','#a075af'],['#403b75','#78578e'],['#2d2959','#534578'],['#1b1d40','#36305d']]);
+ for(let j=0;j<5;j++){
+  const phase=rand()*12;
+  ctx.beginPath();ctx.moveTo(0,H);
+  for(let x=0;x<=W;x++){
+   const d=Math.abs(x-A),a=(x*0.026+phase);
+   const h=(15*Math.sin(a*.72)+9*Math.sin(a*1.8+1)+6*Math.sin(a*3.4+1.5)+2*Math.sin(a*12)+1.2*Math.sin(a*23)+rand()*1.4)*(.34+d/510);
+   const y=178+17*j-Math.pow(d/220,1.65)*(74-j*6)+h;
+   ctx.lineTo(x,Math.max(7,y));
+  }
+  ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=sky(ridges[j],70+j*19,234+j*9);ctx.fill();
+  ctx.strokeStyle=color('#fad39972','#cdb8fa61');ctx.lineWidth=.65;ctx.stroke();
+  if(j===2){
+   fill(sky(color(['#ffc693','#d88163','#7e4950'],['#d3a0d0','#8575c7','#30315b']),y0,H),0,y0,W,H-y0);
+   for(let i=0;i<2300;i++){
+     let x=rand()*W,y=rand()*(H-y0),k=Math.abs(x-A);
+     ctx.globalAlpha=.1+rand()*.48;
+     const ref=k<(12+rand()*58)*(1+y/85);
+     fill(ref?color('#fff0bb','#e5d8ff'):color('#833b3e','#393064'),x,y0+y,rand()*(2+y*.25)+1,rand()*.8+.12);
+   }
+   ctx.globalAlpha=1;
+  }
+ }
+ // Leave the left side calm enough for text.
+ fill(grad(ctx.createLinearGradient(70,0,505,0),color(['#e7c5a9','#e7c4a9fa','#ebc3a5d9','#eec5a770','#eac09900'],['#24243d','#252540fa','#2a2949e6','#29284b83','#26244000'])));
+ const data=ctx.getImageData(0,0,W*2,H*2);
+ for(let i=0;i<data.data.length;i+=4){
+  let v=(rand()+rand()-1)*(night?9:11);
+  for(let c=0;c<3;c++) data.data[i+c]+=v;
+ }
+ ctx.putImageData(data,0,0);
+}
+const icons={
+ logo:'M2 11v3 M6 7v11 M10 3v18 M14 6v12 M18 9v6 M22 11v2',
+ headset:'M3 15v-3a9 9 0 0 1 18 0v3 M3 13q0-1 1-1h2q2 0 2 2v5q0 2-2 2H5q-2 0-2-2z M21 13q0-1-1-1h-2q-2 0-2 2v5q0 2 2 2h1q2 0 2-2z',
+ buds:'M8 4C1 2 1 12 6 12h2v7a1.5 1.5 0 0 0 3 0V8Q11 5 8 4z M16 4c7-2 7 8 2 8h-2v7a1.5 1.5 0 0 1-3 0V8q0-3 3-4z',
+ rescan:'M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5 M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5',
+ vol:'M11 4 5 9H2v6h3l6 5z M15 8q4 4 0 8 M18 5q7 7 0 14',
+ mic:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M9 22h6',
+ settings:'M9 3 10 1.8h4L15 4l2.1 1 2.5-.4 2 3.4L20 10v4l1.6 2-2 3.4-2.5-.4-2.1 1-1 2.2h-4L9 20l-2-1-2.6.4-2-3.4L4 14v-4L2.4 8l2-3.4L7 5l2-1z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+ battery:'M4 6h13q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2z M22 10v4 M5.5 9v6m3-6v6m3-6v6m3-6v6',
+ link:'M9.5 14.5l5-5 M8 9l-3.5 3.5a5 5 0 0 0 7 7L15 16 M9 8l3.5-3.5a5 5 0 0 1 7 7L16 15',
+ power:'M12 2v9 M6 5a9 9 0 1 0 12 0',
+ block:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M5.5 5.5l13 13',
+ nc:'M2 10v4 M6 7v10 M10 3v18 M14 8v8 M18 6v12 M22 10v4',
+ ambient:'M2 12q5-13 10 0t10 0 M2 17q5-13 10 0t10 0',
+ off:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12h8',
+ down:'m6 9 6 6 6-6',plus:'M5 12h14M12 5v14',
+ laptop:'M4 16V6q0-2 2-2h12q2 0 2 2v10 M2 17h20l-1 2q-.5 1-2 1H5q-1.5 0-2-1z',
+ phone:'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2z M11 18.5h2',
+ lock:'M6 10h12q2 0 2 2v8q0 2-2 2H6q-2 0-2-2v-8q0-2 2-2z M7 10V7a5 5 0 0 1 10 0v3 M12 15v2',
+ unlock:'M6 10h12q2 0 2 2v8q0 2-2 2H6q-2 0-2-2v-8q0-2 2-2z M7 10V7a5 5 0 0 1 10-1 M12 15v2',
+ more:'M4 12h.1M12 12h.1M20 12h.1',
+};
+const icon=(k,size=20)=>`<svg aria-hidden="true" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="${k==='logo'?2.8:k==='more'?3.5:1.8}" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k]}"/></svg>`;
+const presets=[["Bright", [0,3,1,5,4]],["Excited",[4,0,1,4,6]],["Mellow",[3,2,1,-1,-3]],["Off",[0,0,0,0,0]]];
+function eq(points,id){
+ const coords=points.map((v,i)=>[20+i*82,53-6*v]);
+ let line="M"+coords[0].join(" ");
+ for(let i=1;i<coords.length;i++){
+  const [x,y]=coords[i],py=coords[i-1][1];
+  line+=' C'+(x-47)+' '+py+' '+(x-35)+' '+y+' '+x+' '+y;
+ }
+ const color='var(--eq)';
+ return `<svg class="curve" viewBox="0 0 368 117" aria-label="Equalizer curve">
+ <defs><linearGradient id="tint${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".30"/><stop offset="1" stop-color="${color}" stop-opacity=".01"/></linearGradient></defs>
+ ${[14,53,91].map(y=>`<path d="M20 ${y}H348" stroke="var(--line)" stroke-dasharray="3 4"/>`).join('')}
+ ${coords.map(([x,y],i)=>`<path d="M${x} 8V91" stroke="var(--line)"/><text class="bandtext" x="${x}" y="111">${['400','1k','2.5k','6.3k','16k'][i]}</text>`).join('')}
+ <path d="${line} V92H20Z" fill="url(#tint${id})"/>
+ <path d="${line}" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round"/>
+ ${coords.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="5" fill="var(--panel)" stroke="${color}" stroke-width="2.7"/>`).join('')}
+ </svg>`;
+}
+document.querySelectorAll('figure').forEach((frame,id)=>{
+ const dark=!!id;
+ const app=document.createElement('div');
+ app.className="app";
+ frame.appendChild(app);
+ frame.querySelector('.swatches').innerHTML=(dark?['#181b29','#373762','#7770b6','#bba8fc','#8edfc8']:['#d1c4b5','#e7ded1','#de9d75','#984527','#573735']).map(c=>'<i style="background:'+c+'"></i>').join('');
+ app.innerHTML=`<aside>
+ <div class="brand">${icon('logo',28)}audiomux</div>
+ <div class="scope">Headsets<button class="icon" aria-label="Refresh">${icon('rescan',16)}</button></div>
+ <button class="headset selected">${icon('headset',22)}<span>WH-CH720N<small><i class="dot"></i>Connected</small></span></button>
+ <button class="headset">${icon('buds',22)}<span>Galaxy Buds3 Pro<small>Offline</small></span></button>
+ <div class="grow"></div>
+ <button class="tool">${icon('vol')}Test audio</button>
+ <button class="tool">${icon('mic')}Test mic</button>
+ <div class="rule"></div>
+ <button class="tool" aria-label="Settings">${icon('settings')}Settings</button>
+ </aside>
+ <div class="content">
+  <section class="hero"><canvas class="land" aria-hidden="true"></canvas>
+   <div class="heroText"><div class="tag"><i class="dot"></i>Sony · Connected</div>
+   <h1>WH-CH720N</h1>
+   <div class="metric"><span>${icon('battery',22)}80%</span><i></i>AAC<i></i>FW 1.1.4</div>
+   <div class="heroActions"><button>${icon('link',16)}Disconnect</button><button class="circle" aria-label="Block headset" title="Block headset">${icon('block',17)}</button><button class="circle" aria-label="Power off" title="Power off">${icon('power',17)}</button></div></div>
+   <div class="turn"><canvas width="476" height="380" class="model" title="Drag to turn"></canvas></div>
+   <button class="spin" aria-label="Pause rotation"></button>
+  </section>
+  <section class="panel noise"><h2>Noise control</h2>
+   <div class="modes">
+    <button class="mode active" aria-pressed="true">${icon('nc')}Cancelling</button>
+    <button class="mode" aria-pressed="false">${icon('ambient')}Ambient</button>
+    <button class="mode" aria-pressed="false">${icon('off')}Off</button>
+   </div>
+   <label class="row level">Ambient level <input aria-label="Ambient level" type="range" min="1" max="20" value="12" style="--amt:58%"><b>12</b></label>
+   <div class="row level" style="margin:19px 0 0">Focus on voice<button class="switch" role="switch" aria-label="Focus on voice" aria-checked="false"></button></div>
+  </section>
+  <section class="panel equal"><div class="row"><h2>Equalizer</h2><button class="button preset" title="Cycle presets">Bright${icon('down',15)}</button></div>
+   <div class="chart">${eq(presets[0][1],id)}</div>
+   <label class="row ear"><span class="bass">Clear Bass</span><input aria-label="Clear Bass" type="range" min="-10" max="10" value="3" style="--amt:65%;flex:1"><b style="font-size:14px">+3</b></label>
+  </section>
+  <section class="panel sources">
+   <div class="row"><div class="shelf"><h2>Multipoint</h2><span class="cap">2 of 2 connected</span></div><button class="button">${icon('plus',15)}Pair device</button></div>
+   <div class="device active"><div class="kindIcon">${icon('laptop',23)}</div>
+   <div><strong>This computer</strong><small><span class="playing">${icon('nc',15)}Playing</span><span class="call"> · Hands-free</span></small></div>
+   <div style="flex:1"></div><button class="button locked toggle" aria-pressed="true" title="Unlock playback">${icon("lock",15)}Locked</button><button class="icon" aria-label="Computer options">${icon('more',19)}</button></div>
+   <div class="device"><div class="kindIcon">${icon('phone',21)}</div>
+   <div><strong>Galaxy S24</strong><small>Connected</small></div><div style="flex:1"></div>
+   <button class="button block">${icon("block",15)}Block</button><button class="icon" aria-label="Phone options">${icon('more',19)}</button></div>
+  </section>
+ </div><div hidden class="pop" role="status"></div>`;
+ const f=q=>app.querySelector(q);
+ const fit=()=>{const w=frame.clientWidth;app.style.zoom=w<=545?1:Math.min(1,w/1030)};
+ fit();new ResizeObserver(fit).observe(frame);
+ landscape(f('.land'),dark);
+ const spin=f('.spin'),viewer=window.modelViewer(f('.model'),spin);
+ viewer('sony','WH-CH720N');
+ const modes=[...app.querySelectorAll('.mode')];
+ modes.forEach(b=>b.onclick=()=>modes.forEach(m=>{m.classList.toggle('active',m===b);m.setAttribute('aria-pressed',m===b)}));
+ f('.switch').onclick=e=>{const t=e.currentTarget;t.setAttribute('aria-checked',t.classList.toggle('on'));modes[1].click()};
+ app.querySelectorAll('input').forEach(s=>s.oninput=()=>{
+  s.style.setProperty('--amt',(s.value-s.min)*100/(s.max-s.min)+'%');
+  s.nextElementSibling.textContent=(s.min<0&&s.value>0?'+':'')+s.value;
+  if(s.min>0) modes[1].click();
+ });
+ let p=0;
+ f('.preset').onclick=()=>{p=(p+1)%presets.length;f('.preset').innerHTML=presets[p][0]+icon('down',15);f('.chart').innerHTML=eq(presets[p][1],id)};
+ f('.toggle').onclick=()=>{const b=f('.toggle'),locked=b.classList.toggle('locked');b.setAttribute('aria-pressed',locked);b.title=locked?'Unlock playback':'Lock playback';f('.call').hidden=!locked;b.innerHTML=locked?icon('lock',15)+'Locked':icon('unlock',15)+'Lock'};
+ f('.block').onclick=()=>{const b=f('.block'),blocked=b.classList.toggle('locked');b.innerHTML=blocked?'Unblock':icon('block',15)+'Block';f('.device:not(.active) small').textContent=blocked?'Blocked':'Connected';f('.shelf .cap').textContent=blocked?'1 of 2 connected':'2 of 2 connected'};
+ const headsets=[...app.querySelectorAll('.headset')];
+ headsets.forEach((b,i)=>b.onclick=()=>{
+   headsets.forEach(h=>h.classList.toggle('selected',b===h));
+   f('h1').textContent=i?'Galaxy Buds3 Pro':'WH-CH720N';
+   f('.tag').innerHTML=i?'Samsung · Preview':'<i class="dot"></i>Sony · Connected';
+   f('.metric').style.visibility=i?'hidden':'visible';
+   f('.heroActions button').innerHTML=icon('link',16)+(i?'Connect':'Disconnect');
+   viewer(i?'galaxy':'sony',f('h1').textContent);
+   f('.sources').hidden=!!i;
+ });
+ let hide;
+ app.querySelectorAll('button').forEach(b=>{
+  if(!b.onclick) b.onclick=()=>{
+    const pop=f('.pop');pop.textContent='Design preview only. Your devices are unchanged.';pop.hidden=false;
+    clearTimeout(hide);hide=setTimeout(()=>pop.hidden=true,2000);
+  }
+ });
+});
+</script>
+</body></html>

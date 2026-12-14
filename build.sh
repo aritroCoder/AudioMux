@@ -46,7 +46,7 @@ Architecture: $arch
 Maintainer: audiomux <audiomux@localhost>
 Replaces: sony-headset
 Conflicts: sony-headset
-Depends: libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, bluez
+Depends: libpulse0, pulseaudio-utils, libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37, bluez
 Section: sound
 Priority: optional
 Description: Desktop control app for Sony WH-CH720N headphones

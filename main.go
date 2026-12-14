@@ -4,8 +4,10 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"image"
@@ -14,9 +16,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 const appName = "audiomux"
@@ -24,9 +28,15 @@ const appName = "audiomux"
 //go:embed dashboard.html
 var dashboard []byte
 
+//go:embed models.js
+var models []byte
+
 // The tray popup (dashboard.html?tray) asks for "show", "hide" or "quit" through here; the GUI's
 // main thread drains it.
 var uiActions = make(chan string, 8)
+
+// Native session-end callbacks can exit without unwinding main's defer (notably AppKit).
+var prepareShutdown = func() {}
 
 const popupW, popupH = 380, 420 // the tray popup, in CSS pixels
 
@@ -64,10 +74,15 @@ func controlKind(has func(uuid [16]byte) bool) string {
 func isAudio(cod uint32) bool { return cod == 0 || cod>>8&0x1F == 4 }
 
 type config struct {
-	Address       string `json:"address"`
-	AutoReconnect *bool  `json:"auto_reconnect"`
-	Lock          string `json:"lock,omitempty"`
-	Theme         string `json:"theme,omitempty"`
+	Sync *syncConfig `json:"bluetooth_sync,omitempty"`
+	blocks
+	HandsFree     *bool       `json:"hands_free,omitempty"`
+	Address       string      `json:"address"`
+	Mix           mixSettings `json:"mix"`
+	Playback      string      `json:"playback_source,omitempty"`
+	Addresses     []string    `json:"addresses"`
+	AutoReconnect *bool       `json:"auto_reconnect"`
+	Theme         string      `json:"theme,omitempty"`
 }
 
 // Android supplies its private files directory; desktop apps keep their existing location.
@@ -95,11 +110,34 @@ func loadConfig() (c config) {
 	return c
 }
 
-func saveConfig(h *Headset) {
+func (h *Headset) configSnapshot() config {
 	h.mu.Lock()
-	b, _ := json.Marshal(config{h.address, &h.autoReconnect, h.lock, h.theme})
-	h.mu.Unlock()
-	os.WriteFile(configPath(), b, 0o600)
+	defer h.mu.Unlock()
+	return config{blocks: h.blocks.normalized(), HandsFree: new(h.handsFree), Address: h.address, AutoReconnect: new(h.autoReconnect), Theme: h.theme}
+}
+
+func saveConfig(h *Headset) error {
+	h.saveMu.Lock()
+	defer h.saveMu.Unlock()
+	return writeConfig(h.configSnapshot())
+}
+
+func writeConfig(c config) error {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	path := configPath()
+	f, err := os.CreateTemp(filepath.Dir(path), ".audiomux-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		return errors.Join(err, closeErr)
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func main() {
@@ -126,13 +164,20 @@ func main() {
 		if err := checkMAC(*address); err != nil {
 			log.Fatalf("--address: %v", err)
 		}
-		cfg.Address = *address
+		cfg.Address, cfg.Addresses = *address, nil
 	}
-	hs := newHeadset(strings.ToUpper(cfg.Address), cfg.AutoReconnect == nil || *cfg.AutoReconnect)
-	hs.setLock(cfg.Lock) // hand-edited bad values are dropped
-	hs.setTheme(cfg.Theme)
+	hs := desktopHeadsets(cfg)
+	prepareShutdown = hs.shutdown
+	defer hs.shutdown()
+	stopping := make(chan os.Signal, 1)
+	signal.Notify(stopping, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-stopping
+		hs.shutdown()
+		os.Exit(0)
+	}()
 
-	go func() { log.Fatal(http.Serve(ln, handler(hs))) }()
+	go func() { log.Fatal(http.Serve(ln, hs.handler())) }()
 	if *headless {
 		fmt.Println("Serving the dashboard at", url)
 		url = ""
@@ -141,13 +186,31 @@ func main() {
 }
 
 func handler(hs *Headset) http.Handler {
+	return groupFor(hs).handler()
+}
+
+func (g *headsetGroup) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(dashboard)
+		// Set the palette before first paint, including when the saved theme
+		// differs from the OS. setTheme accepts only light, dark or system.
+		hs, err := g.lookup("")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		hs.mu.Lock()
+		theme := hs.theme
+		hs.mu.Unlock()
+		w.Write(bytes.Replace(dashboard, []byte(`data-appearance=""`), []byte(`data-appearance="`+theme+`"`), 1))
+	})
+	mux.HandleFunc("GET /models.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Write(models)
 	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-		b, err := hs.snapshotJSON()
+		b, err := g.snapshotJSON()
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
@@ -166,6 +229,26 @@ func handler(hs *Headset) http.Handler {
 		}
 		writeJSON(w, 200, list)
 	})
+	if g.playback.backend != nil {
+		mux.HandleFunc("GET /api/playback", func(w http.ResponseWriter, r *http.Request) {
+			list, err := g.playback.backend.devices()
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, 200, list)
+		})
+	}
+	if app, ok := g.playback.backend.(appRouting); ok {
+		mux.HandleFunc("GET /api/streams", func(w http.ResponseWriter, r *http.Request) {
+			routes, err := app.apps()
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, 200, routes)
+		})
+	}
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"start_on_boot": startOnBoot()})
 	})
@@ -180,22 +263,33 @@ func handler(hs *Headset) http.Handler {
 		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&a)
 		if err == nil {
 			switch a.Action {
-			case "connect":
-				if err = hs.connect(strings.ToUpper(a.Address)); err == nil {
-					saveConfig(hs)
+			case "move_stream":
+				if app, ok := g.playback.backend.(appRouting); ok {
+					err = app.move(a.Code, a.Source)
+				} else {
+					err = errors.New("use your system app volume mixer")
 				}
-			case "disconnect":
-				hs.disconnect()
-			case "auto_reconnect":
-				hs.setAutoReconnect(a.On)
-				saveConfig(hs)
-			case "lock":
-				if err = hs.setLock(a.MAC); err == nil {
-					saveConfig(hs)
+			case "mac_loopback":
+				if runtime.GOOS == "darwin" {
+					openBrowser("https://github.com/ExistentialAudio/BlackHole")
+				} else {
+					err = errors.New("BlackHole is Mac only")
 				}
-			case "theme":
-				if err = hs.setTheme(a.Theme); err == nil {
-					saveConfig(hs)
+			case "audio_midi":
+				if runtime.GOOS == "darwin" {
+					err = exec.Command("open", "-a", "Audio MIDI Setup").Run()
+				} else {
+					err = errors.New("Audio MIDI Setup is Mac only")
+				}
+			case "windows_sound", "cable_help", "app_mixer":
+				if runtime.GOOS != "windows" {
+					err = errors.New("Windows playback settings are unavailable")
+				} else if a.Action == "app_mixer" {
+					openBrowser("ms-settings:apps-volume")
+				} else if a.Action == "windows_sound" {
+					openBrowser("ms-settings:sound")
+				} else {
+					openBrowser("https://vb-audio.com/Cable/")
 				}
 			case "start_on_boot":
 				err = setStartOnBoot(a.On)
@@ -205,7 +299,7 @@ func handler(hs *Headset) http.Handler {
 				default: // no window (--headless), or it's busy
 				}
 			default:
-				err = hs.command(a)
+				err = g.command(a)
 			}
 		}
 		if err != nil {

@@ -54,6 +54,7 @@ func init() {
 	})
 
 	delegateClass, err = objc.RegisterClass("AudiomuxRFCOMMDelegate", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+		{Cmd: sel("incoming:channel:"), Fn: incomingChannel},
 		{Cmd: sel("rfcommChannelOpenComplete:status:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, status int32) {
 			if l := linkFor(self); l != nil {
 				l.opened <- status
@@ -156,6 +157,7 @@ type macLink struct {
 	mu     sync.Mutex
 	buf    []byte
 	eof    bool
+	closed bool
 	signal chan struct{}
 }
 
@@ -168,6 +170,11 @@ func linkFor(delegate objc.ID) *macLink {
 
 func (l *macLink) deliver(data []byte, eof bool) {
 	l.mu.Lock()
+	if l.closed || len(l.buf)+len(data) > 2*maxSyncFrame {
+		l.mu.Unlock()
+		l.Close()
+		return
+	}
 	l.buf, l.eof = append(l.buf, data...), l.eof || eof
 	l.mu.Unlock()
 	poke(l.signal)
@@ -192,7 +199,20 @@ func (l *macLink) Read(b []byte) (int, error) {
 func (l *macLink) Write(b []byte) (int, error) {
 	var status int32
 	if err := onMain(func() {
-		status = objc.Send[int32](l.channel, sel("writeSync:length:"), unsafe.Pointer(&b[0]), uint16(len(b)))
+		// TLS records can span several RFCOMM frames.
+		mtu := int(objc.Send[uint16](l.channel, sel("getMTU")))
+		if mtu == 0 {
+			status = -1
+			return
+		}
+		for data := b; len(data) > 0; {
+			n := min(len(data), mtu)
+			status = objc.Send[int32](l.channel, sel("writeSync:length:"), unsafe.Pointer(&data[0]), uint16(n))
+			if status != 0 {
+				return
+			}
+			data = data[n:]
+		}
 	}); err != nil {
 		return 0, err
 	}
@@ -204,14 +224,18 @@ func (l *macLink) Write(b []byte) (int, error) {
 
 func (l *macLink) Close() error {
 	l.mu.Lock()
-	already := l.eof
-	l.eof = true
+	already := l.closed
+	l.closed, l.eof = true, true
 	l.mu.Unlock()
 	poke(l.signal)
 	if !already {
 		go post(func() {
+			l.channel.Send(sel("setDelegate:"), objc.ID(0))
 			l.channel.Send(sel("closeChannel"))
 			macLinks.Delete(l.delegate)
+			l.channel.Send(sel("release"))
+			l.delegate.Send(sel("release"))
+			l.channel = 0
 		})
 	}
 	return nil
@@ -245,8 +269,14 @@ func (l *macLink) open(address string, uuid [16]byte) error {
 		return errors.New("headset is not paired with this Mac")
 	}
 	record := serviceRecord(dev, uuid)
+	if record == 0 || uuid == syncUUID {
+		// A group may be on a different RFCOMM channel after a restart.
+		dev.Send(sel("performSDPQuery:"), objc.ID(0))
+	}
 	if record == 0 {
-		dev.Send(sel("performSDPQuery:"), objc.ID(0)) // refreshes the cached service list for the next retry
+		if uuid == syncUUID {
+			return errors.New("looking for the AudioMux Bluetooth service")
+		}
 		return errors.New("control service not found yet; asking the headset and retrying")
 	}
 	var channelID uint8
@@ -258,6 +288,7 @@ func (l *macLink) open(address string, uuid [16]byte) error {
 	var channel objc.ID
 	if st := objc.Send[int32](dev, sel("openRFCOMMChannelAsync:withChannelID:delegate:"), unsafe.Pointer(&channel), channelID, l.delegate); st != 0 {
 		macLinks.Delete(l.delegate)
+		l.delegate.Send(sel("release"))
 		return fmt.Errorf("could not open RFCOMM channel (0x%x)", uint32(st))
 	}
 	l.channel = channel.Send(sel("retain"))

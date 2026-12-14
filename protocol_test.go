@@ -114,15 +114,21 @@ func TestRealDeviceList(t *testing.T) {
 
 // fakeHeadset plays the headset's side of the link.
 type fakeHeadset struct {
-	mu             sync.Mutex
-	d              deframer
-	sent           [][]byte
-	acks, replied  int
-	seq, expectSeq byte
-	badSeq         int
-	inbox          chan []byte
-	pending        []byte
-	autoSwitch     byte
+	mu               sync.Mutex
+	d                deframer
+	sent             [][]byte
+	acks, replied    int
+	seq, expectSeq   byte
+	badSeq           int
+	inbox            chan []byte
+	pending          []byte
+	autoSwitch       byte
+	deviceReply      []byte
+	managePlayback   bool
+	disconnectLaptop bool
+	switchFailures   int
+	restoreFails     int
+	suppressState    bool
 }
 
 func (f *fakeHeadset) Write(data []byte) (int, error) {
@@ -140,11 +146,39 @@ func (f *fakeHeadset) Write(data []byte) (int, error) {
 		f.expectSeq = 1 - p.seq
 		f.inbox <- frame(kindAck, 1-p.seq, nil)
 		if len(p.payload) == 3 && p.payload[0] == 0x38 && p.payload[1] == 0x01 {
-			f.autoSwitch = p.payload[2]
+			if p.payload[2] == 1 && f.restoreFails > 0 {
+				f.restoreFails-- // ACK receipt, but reject restoration and report the old value
+			} else {
+				f.autoSwitch = p.payload[2]
+			}
+		}
+		if f.disconnectLaptop && bytes.Equal(p.payload, append([]byte{0x3C, 0, 0}, laptop...)) {
+			f.deviceReply = deviceList(0x37, 0, 1)
 		}
 		if bytes.Equal(p.payload, msgGetAutoSwitch.payload) {
+			if !f.suppressState {
+				f.replied++
+				f.pushLocked(kindCmd2, []byte{0x37, 0x01, f.autoSwitch})
+			}
+		} else if bytes.Equal(p.payload, getDevices(0).payload) && f.deviceReply != nil {
+			if !f.suppressState {
+				f.replied++
+				f.pushLocked(kindCmd2, slices.Clone(f.deviceReply))
+			}
+		} else if len(p.payload) == 19 && p.payload[0] == 0x3C && p.payload[1] == 1 && f.managePlayback {
+			result := byte(0)
+			if f.switchFailures > 0 {
+				f.switchFailures--
+				result = 3 // target isn't streaming yet
+			} else {
+				slot := byte(1)
+				if string(p.payload[2:]) == laptop {
+					slot = 2
+				}
+				f.deviceReply[len(f.deviceReply)-1] = slot
+			}
 			f.replied++
-			f.pushLocked(kindCmd2, []byte{0x37, 0x01, f.autoSwitch})
+			f.pushLocked(kindCmd2, append([]byte{0x3D, 0x01, result}, p.payload[2:]...))
 		} else if r, ok := replies[string(p.payload)]; ok {
 			f.replied++
 			f.pushLocked(r.kind, r.payload)
@@ -161,6 +195,11 @@ func (f *fakeHeadset) pushLocked(kind byte, payload []byte) {
 func (f *fakeHeadset) push(kind byte, payload []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// A subsequent read-back reflects the latest device notification.
+	if kind == kindCmd2 && len(payload) >= 3 && payload[0] == 0x39 && payload[1] == 0 {
+		f.deviceReply = slices.Clone(payload)
+		f.deviceReply[0] = 0x37
+	}
 	f.pushLocked(kind, payload)
 }
 
@@ -256,8 +295,11 @@ func TestSession(t *testing.T) {
 	waitUntil(t, autoSwitch(true))
 	// Locked to the phone: once it holds playback, the headset stops auto-switching; unlocking
 	// turns it back on.
-	h.setLock(phone)
 	fake.push(kindCmd2, deviceList(0x39, 2, 1))
+	waitUntil(t, func() bool { return state(h).Devices[0].Playing })
+	if err := h.setLock(phone); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, autoSwitch(false))
 	h.setLock("")
 	waitUntil(t, autoSwitch(true))
@@ -284,7 +326,7 @@ func TestSession(t *testing.T) {
 }
 
 func TestExternalFixKept(t *testing.T) {
-	h := &Headset{lock: phone, state: State{fixable: true, AutoSwitch: new(false),
+	h := &Headset{address: "AA:BB:CC:DD:EE:FF", lock: phone, state: State{fixable: true, AutoSwitch: new(false),
 		Devices: []Device{{MAC: phone, Connected: true, Playing: true}}}}
 	if m := h.fixMsg(); m != nil {
 		t.Errorf("lock resent a fix already on the headset: %v", m)
@@ -292,6 +334,56 @@ func TestExternalFixKept(t *testing.T) {
 	h.lock = ""
 	if m := h.fixMsg(); m != nil {
 		t.Errorf("unlock undid a fix set elsewhere: %v", m)
+	}
+}
+
+func TestControlUnavailableRecovery(t *testing.T) {
+	old := openLink
+	t.Cleanup(func() { openLink = old })
+	fake := &fakeHeadset{inbox: make(chan []byte, 256)}
+	attempts := 0
+	openLink = func(_ string, u [16]byte) (io.ReadWriteCloser, error) {
+		if u != serviceUUID {
+			t.Error("tried an unrelated service for a known Sony headset")
+			return nil, errors.New("wrong service")
+		}
+		attempts++
+		if attempts == 1 {
+			return nil, errControlUnavailable
+		}
+		return fake, nil
+	}
+	h := makeController(config{Address: laptop, AutoReconnect: new(false)}, false)
+	h.state.Kind = "sony" // previous session dropped, Bluetooth stayed up
+	defer h.disconnect()
+	if err := h.connect(laptop); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { return state(h).Error != "" })
+	if s := state(h); s.Status != "disconnected" || s.Error != errControlUnavailable.Error() {
+		t.Fatalf("misleading control failure: %+v", s)
+	}
+	if err := h.connect(laptop); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { return state(h).Status == "connected" })
+	if s := state(h); s.Error != "" || s.Battery == nil {
+		t.Fatalf("failed to refresh after recovery: %+v", s)
+	}
+}
+
+func TestControlUnavailableOnSecondService(t *testing.T) {
+	old := openLink
+	t.Cleanup(func() { openLink = old })
+	openLink = func(_ string, u [16]byte) (io.ReadWriteCloser, error) {
+		if u == budsUUID {
+			return nil, errControlUnavailable
+		}
+		return nil, errors.New("Sony service missing")
+	}
+	h := &Headset{address: laptop, enabled: true}
+	if _, _, err := h.dial(laptop); !errors.Is(err, errControlUnavailable) {
+		t.Fatalf("lost Galaxy Buds control error: %v", err)
 	}
 }
 
@@ -303,7 +395,9 @@ func TestDisconnectWhileDialing(t *testing.T) {
 	<-dialing
 	h.disconnect()
 	close(release)
-	waitUntil(t, func() bool { return state(h).Status == "disconnected" })
+	waitUntil(t, func() bool {
+		return state(h).Status == "disconnected" && len(fake.inbox) == 1
+	})
 	if h.current() != nil || len(fake.inbox) != 1 { // only Close's EOF marker: nothing was sent
 		t.Error("link used after Disconnect")
 	}
@@ -323,7 +417,7 @@ func TestRedialOnLinkUp(t *testing.T) {
 	linkUp = func(string) bool { mu.Lock(); defer mu.Unlock(); return up }
 	linkPoll = 10 * time.Millisecond
 	h := newHeadset("AA:BB:CC:DD:EE:FF", true)
-	defer func() { h.disconnect(); poke(h.wake) }() // parks the loop so later tests' fakes aren't dialled
+	defer h.disconnect()
 
 	waitUntil(t, func() bool { return count() == 2 }) // Sony, then Galaxy Buds service
 	time.Sleep(100 * time.Millisecond)
@@ -475,6 +569,10 @@ func TestPopupOrigin(t *testing.T) {
 }
 
 func TestServerGuards(t *testing.T) {
+	// The accepted disconnect command persists the desktop connection list.
+	oldDir := configDir
+	configDir = t.TempDir()
+	t.Cleanup(func() { configDir = oldDir })
 	srv := handler(&Headset{state: State{Status: "disconnected"}, wake: make(chan struct{}, 1)})
 	do := func(host, ctype, body string) int {
 		r := httptest.NewRequest("POST", "http://"+host+"/api/command", strings.NewReader(body))

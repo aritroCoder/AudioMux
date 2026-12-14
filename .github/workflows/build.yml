@@ -22,10 +22,15 @@ jobs:
         uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
       - run: go vet ./...
-      - run: go test ./...
+      - run: go test -race ./...
+      - name: Exercise virtual playback on isolated audio devices
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          dbus-run-session -- sh scripts/test-playback.sh
       - name: Packaging tools
         run: |
-          sudo apt-get update && sudo apt-get install -y nsis
+          sudo apt-get install -y nsis
           go install github.com/tc-hib/go-winres@v0.3.3
           # Without a signature, Apple-silicon Macs call the downloaded app "damaged".
           curl -sfL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz |

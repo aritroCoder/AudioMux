@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
+	"time"
 )
 
 // 956C7B26-D49A-4BA8-B03F-B17D393CB6E2, big-endian.
@@ -276,8 +278,11 @@ type State struct {
 	NoDeviceList bool     `json:"no_device_list,omitempty"`
 	AutoSwitch   *bool    `json:"auto_switch,omitempty"` // nil until known, or unsupported
 
-	fixable        bool       // headset lists source switch control (function 0x31)
-	autoSwitchWant *bool      // auto-switch value this app holds the headset at; nil = not ours
+	fixable        bool      // headset lists source switch control (function 0x31)
+	autoSwitchWant *bool     // last requested auto-switch value
+	autoSwitchAt   time.Time // bounds retries when a setting is refused
+	devicesVersion uint64
+	switchVersion  uint64
 	table2         *bool      // nil until the init reply arrives
 	noiseSub       byte       // noise-control sub-type the headset answered; 0 until known
 	peripheral     *byte      // inquired type for table-2 commands; nil until known (or unsupported)
@@ -355,9 +360,11 @@ func (s *State) apply(kind byte, p []byte) {
 		case (op == 0x37 || op == 0x39) && (sub == 0x00 || sub == 0x02):
 			if devs, ok := parseDevices(p, sub == 0x02); ok {
 				s.Devices = devs
+				s.devicesVersion++
 			}
 		case (op == 0x37 || op == 0x39) && sub == 0x01 && len(p) >= 3:
 			s.AutoSwitch = new(p[2] != 0)
+			s.switchVersion++
 		case (op == 0x33 || op == 0x35) && (sub == 0x00 || sub == 0x02) && len(p) >= 4:
 			s.PairingMode = p[2] == 0x01 && p[3] == 0x00
 		case op == 0x3D && (sub == 0x00 || sub == 0x02) && len(p) >= 4:
@@ -383,7 +390,7 @@ func parseDevices(p []byte, withClass bool) ([]Device, bool) {
 		if i+18 > len(p) {
 			return nil, false
 		}
-		mac, status := string(p[i:i+17]), p[i+17]
+		mac, status := strings.ToUpper(string(p[i:i+17])), p[i+17]
 		i += 18
 		if withClass {
 			i += 3

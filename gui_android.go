@@ -10,7 +10,6 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 )
 
@@ -18,6 +17,7 @@ var androidServer struct {
 	sync.Mutex
 	url    string
 	hs     *Headset
+	group  *headsetGroup
 	resume bool
 }
 
@@ -34,13 +34,15 @@ func AMStart(dir *C.char) *C.char {
 		return C.CString("error: " + err.Error())
 	}
 	cfg := loadConfig()
-	hs := newHeadset(strings.ToUpper(cfg.Address), cfg.AutoReconnect == nil || *cfg.AutoReconnect)
-	hs.setLock(cfg.Lock)
-	hs.setTheme(cfg.Theme)
+	hs := configuredHeadset(cfg)
+	g := groupFor(hs)
+	g.cfg.Sync = cfg.Sync
+	g.startSync()
+	androidServer.group = g
 	token := rand.Text()
 	androidServer.hs = hs
 	androidServer.url = "http://" + ln.Addr().String() + "/session/" + token
-	go http.Serve(ln, sessionHandler(handler(hs), token))
+	go http.Serve(ln, sessionHandler(g.handler(), token))
 	return C.CString(androidServer.url)
 }
 
@@ -49,10 +51,14 @@ func AMPause() {
 	androidServer.Lock()
 	defer androidServer.Unlock()
 	if h := androidServer.hs; h != nil {
+		g := androidServer.group
+		g.edit.Lock()
+		defer g.edit.Unlock()
 		h.mu.Lock()
 		androidServer.resume = h.enabled
 		h.mu.Unlock()
 		h.disconnect()
+		g.stopSync()
 	}
 }
 
@@ -61,9 +67,13 @@ func AMResume() {
 	androidServer.Lock()
 	defer androidServer.Unlock()
 	if h := androidServer.hs; h != nil {
+		g := androidServer.group
+		g.edit.Lock()
+		defer g.edit.Unlock()
 		h.mu.Lock()
 		address, auto := h.address, h.autoReconnect
 		h.mu.Unlock()
+		g.startSync()
 		if androidServer.resume && auto && address != "" {
 			h.connect(address)
 		}
