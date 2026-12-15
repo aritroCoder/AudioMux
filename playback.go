@@ -2,9 +2,9 @@ package main
 
 import (
 	"errors"
+	"maps"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,9 +20,10 @@ type playbackDevice struct {
 type playbackState struct {
 	Platform string            `json:"platform"`
 	Mix      mixSettings       `json:"mix"`
+	Capture  string            `json:"capture,omitempty"` // chosen source, captured only while broadcasting
 	Source   string            `json:"source"`
 	Error    string            `json:"error,omitempty"`
-	Outputs  map[string]string `json:"outputs,omitempty"` // headset address -> status
+	Outputs  map[string]string `json:"outputs,omitempty"` // audio device address -> status
 }
 
 type playbackBackend interface {
@@ -48,12 +49,20 @@ var systemPlayback playbackBackend
 
 type playbackRouter struct {
 	mix     mixSettings
+	capture string
+	targets []routeTarget // this computer's broadcast group
 	changed chan struct{}
 	backend playbackBackend
 	mu      sync.Mutex
 	state   playbackState
+	source  string // running capture, protected by headsetGroup.edit
 	stop    chan struct{}
 	done    chan struct{}
+}
+
+type routeTarget struct {
+	address string
+	owner   *Headset // nil for audio devices without a control link
 }
 
 func (r *playbackRouter) snapshot() *playbackState {
@@ -63,7 +72,7 @@ func (r *playbackRouter) snapshot() *playbackState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	s := r.state
-	s.Mix, s.Platform = r.mix, runtime.GOOS
+	s.Mix, s.Platform, s.Capture = r.mix, runtime.GOOS, r.capture
 	return &s // the worker publishes a fresh output map on each update
 }
 
@@ -81,6 +90,7 @@ func (g *headsetGroup) route(source string) {
 		<-r.done
 		r.stop = nil
 	}
+	r.source = source
 	r.publish(playbackState{Source: source})
 	if source == "" || r.backend == nil {
 		return
@@ -88,10 +98,28 @@ func (g *headsetGroup) route(source string) {
 	r.stop, r.done = make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(r.done)
-		r.run(source, g.all)
+		r.run(source)
 	}()
 }
 
+// Capture only while this computer broadcasts an active group. Caller holds edit.
+func (g *headsetGroup) steer(source string, targets []routeTarget) {
+	r := &g.playback
+	if r.backend == nil {
+		return
+	}
+	r.mu.Lock()
+	changed := !slices.Equal(r.targets, targets)
+	r.targets = targets
+	r.mu.Unlock()
+	if source != r.source {
+		g.route(source)
+	} else if changed {
+		poke(r.changed)
+	}
+}
+
+// The chosen source is saved but stays idle until a group plays it.
 func (g *headsetGroup) setPlayback(source string) error {
 	r := &g.playback
 	if r.backend == nil {
@@ -110,9 +138,15 @@ func (g *headsetGroup) setPlayback(source string) error {
 	c.Playback = source
 	err := writeConfig(c)
 	if err == nil || source == "" {
-		// Always honor Stop, even if the preferences file cannot be written.
+		// Always honor clearing the source, even if the preferences file cannot be written.
 		g.cfg = c
-		g.route(source)
+		if source != "" && source == r.source {
+			g.route("") // saving the running source again is a retry: the next reconcile restarts it
+		}
+		r.mu.Lock()
+		r.capture = source
+		r.mu.Unlock()
+		g.wakeGroups()
 	}
 	return err
 }
@@ -124,22 +158,18 @@ type playbackSink struct {
 	owner  *Headset
 }
 
-func (h *Headset) playbackTarget() (string, string) {
+// A headset locked to another computer must not receive our copy.
+func (h *Headset) heldElsewhere() bool {
+	if h == nil {
+		return false
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	lock := h.lock
 	if h.enabled && h.remote != nil {
-		if lock := h.remote.view.Lock; lock != "" && lock != h.local {
-			return h.address, "Locked to another source"
-		}
-		return h.address, ""
+		lock = h.remote.view.Lock
 	}
-	if !h.enabled || h.link == nil || h.state.Status != "connected" {
-		return "", ""
-	}
-	if h.lock != "" && h.lock != h.local {
-		return h.address, "Locked to another source"
-	}
-	return h.address, ""
+	return lock != "" && !strings.EqualFold(lock, h.local)
 }
 
 type playbackSession struct {
@@ -164,23 +194,20 @@ func (s *playbackSession) close() {
 
 // Reconcile membership independently of dashboard polling, including while
 // minimized to the tray. Never send a loopback stream back to its own output.
-func (s *playbackSession) reconcile(headsets []*Headset) playbackState {
+func (s *playbackSession) reconcile(targets []routeTarget) playbackState {
 	st := playbackState{Source: s.source, Outputs: map[string]string{}}
 	wanted := map[string]string{}
 	owners := map[string]*Headset{}
-	for _, h := range headsets {
-		addr, reason := h.playbackTarget()
-		if addr == "" {
-			continue
-		}
-		if reason != "" {
-			st.Outputs[addr] = reason
+	for _, t := range targets {
+		addr := t.address
+		if t.owner.heldElsewhere() {
+			st.Outputs[addr] = "Locked to another source"
 			continue
 		}
 		// Running streams report device loss. Avoid rescanning the system
 		// device list on the audio thread for healthy outputs.
 		if sink := s.sinks[addr]; sink != nil {
-			wanted[addr], owners[addr] = sink.id, h
+			wanted[addr], owners[addr] = sink.id, t.owner
 			continue
 		}
 		id, err := s.backend.output(addr)
@@ -189,39 +216,13 @@ func (s *playbackSession) reconcile(headsets []*Headset) playbackState {
 			continue
 		}
 		if strings.EqualFold(id, s.source) {
+			// A physical source always plays directly under OS control.
 			st.Outputs[addr] = "Direct"
 			continue
 		}
-		wanted[addr], owners[addr] = id, h
+		wanted[addr], owners[addr] = id, t.owner
 	}
-	// A physical source always plays directly under OS control. Mixer
-	// policies apply only to streams we render ourselves.
-	var candidates []string
-	directPreferred := st.Outputs[s.mix.Target] == "Direct"
-	for addr := range wanted {
-		level := s.mix.level(addr)
-		if s.mix.Mode == "private" && !level.Include || s.mix.Mode == "solo" && addr != s.mix.Target && (!s.mix.Fallback || !level.Include) {
-			st.Outputs[addr] = "Excluded"
-			delete(wanted, addr)
-			continue
-		}
-		candidates = append(candidates, addr)
-	}
-	sort.Strings(candidates)
-	if s.mix.Mode == "solo" {
-		// Prefer the primary, but keep eligible backups on standby even
-		// when its OS endpoint exists and fails to open.
-		if i := slices.Index(candidates, s.mix.Target); i > 0 {
-			copy(candidates[1:i+1], candidates[:i])
-			candidates[0] = s.mix.Target
-		}
-		if directPreferred {
-			for _, addr := range candidates {
-				delete(wanted, addr)
-				st.Outputs[addr] = "Standby"
-			}
-		}
-	}
+	candidates := slices.Sorted(maps.Keys(wanted))
 	for addr, sink := range s.sinks {
 		level := s.mix.level(addr)
 		sink.queue.level.Volume = level.Volume
@@ -242,16 +243,7 @@ func (s *playbackSession) reconcile(headsets []*Headset) playbackState {
 		}
 		s.input = input
 	}
-	soloActive := false
 	for _, addr := range candidates {
-		if soloActive {
-			if sink := s.sinks[addr]; sink != nil {
-				sink.stream.close()
-				delete(s.sinks, addr)
-			}
-			st.Outputs[addr] = "Standby"
-			continue
-		}
 		id := wanted[addr]
 		if s.sinks[addr] == nil {
 			stream, err := s.backend.render(id, s.input.rate())
@@ -262,7 +254,6 @@ func (s *playbackSession) reconcile(headsets []*Headset) playbackState {
 			s.sinks[addr] = &playbackSink{id, stream, newSampleQueue(s.input.rate(), s.mix.level(addr)), owners[addr]}
 		}
 		st.Outputs[addr] = "Routed"
-		soloActive = s.mix.Mode == "solo"
 	}
 	if len(s.sinks) == 0 {
 		s.close()
@@ -290,9 +281,8 @@ func (s *playbackSession) pump() (bool, error) {
 	}
 	changed := false
 	for addr, sink := range s.sinks {
-		// Respond to a block, disconnect or remote lock before the next write.
-		current, reason := sink.owner.playbackTarget()
-		if current != addr || reason != "" || sink.stream.write(&sink.queue) != nil {
+		// Respond to a remote lock before the next write.
+		if sink.owner.heldElsewhere() || sink.stream.write(&sink.queue) != nil {
 			sink.stream.close()
 			delete(s.sinks, addr)
 			changed = true
@@ -301,7 +291,7 @@ func (s *playbackSession) pump() (bool, error) {
 	return changed, nil
 }
 
-func (r *playbackRouter) run(source string, all func() []*Headset) {
+func (r *playbackRouter) run(source string) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	release, err := r.backend.init()
@@ -319,9 +309,10 @@ func (r *playbackRouter) run(source string, all func() []*Headset) {
 	var tick <-chan time.Time
 	refresh := func() {
 		r.mu.Lock()
+		targets := r.targets
 		s.mix = r.mix
 		r.mu.Unlock()
-		r.publish(s.reconcile(all()))
+		r.publish(s.reconcile(targets))
 		tick = nil
 		if s.input != nil {
 			tick = pump.C

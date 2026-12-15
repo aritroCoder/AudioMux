@@ -88,6 +88,9 @@ func (h *Headset) blockSource(address, mac string, on bool) error {
 	}
 	if on {
 		switch {
+		case h.hold.ID != "" && strings.EqualFold(mac, h.hold.Target):
+			h.mu.Unlock()
+			return h.hold.refuse()
 		case mac == h.lock:
 			h.mu.Unlock()
 			return errors.New("unlock this device before blocking it")

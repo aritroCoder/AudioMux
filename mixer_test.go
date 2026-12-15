@@ -9,68 +9,61 @@ import (
 	"testing"
 )
 
-func TestMixerPolicyAndLiveChanges(t *testing.T) {
+func targets(hs ...*Headset) []routeTarget {
+	var out []routeTarget
+	for _, h := range hs {
+		out = append(out, routeTarget{h.address, h})
+	}
+	return out
+}
+
+func TestMixerGroupMembersAndLiveChanges(t *testing.T) {
 	a, b := testPlayer(deskSony), testPlayer(deskBuds)
-	peers := []*Headset{a, b}
 	m := &testMix{}
 	s := playbackSession{backend: m, source: "virtual", sinks: map[string]*playbackSink{}}
 	defer s.close()
-	check := func(want ...string) {
+	check := func(group []routeTarget, want ...string) {
 		t.Helper()
-		st := s.reconcile(peers)
+		st := s.reconcile(group)
 		if len(s.sinks) != len(want) {
 			t.Fatalf("expected %v, got %v", want, st)
 		}
 		for _, addr := range want {
-			sink := s.sinks[addr]
-			if sink == nil || sink.owner == nil || st.Outputs[addr] != "Routed" {
+			if s.sinks[addr] == nil || st.Outputs[addr] != "Routed" {
 				t.Fatalf("inactive %s: %v", addr, st)
 			}
 		}
 	}
-	s.mix = mixSettings{Mode: "private", Devices: map[string]mixLevel{}}
-	check()
+	check(nil)
 	if m.input != nil {
-		t.Fatal("private mode captured without permission")
+		t.Fatal("captured without a group")
 	}
-	s.mix.Devices[deskSony] = mixLevel{Volume: 67, Include: true}
-	check(deskSony)
+	s.mix = mixSettings{Devices: map[string]mixLevel{deskSony: {Volume: 67}}}
+	check(targets(a), deskSony)
 	link := s.sinks[deskSony]
-	s.mix.Devices[deskSony] = mixLevel{Volume: 0, Include: true}
-	check(deskSony)
+	s.mix.Devices[deskSony] = mixLevel{Volume: 0}
+	check(targets(a), deskSony)
 	if link != s.sinks[deskSony] || link.queue.level.Volume != 0 {
 		t.Fatal("mute restarted stream or was ignored")
 	}
-	s.mix.Devices[deskSony] = mixLevel{Volume: 70, Include: true, Delay: 155}
-	check(deskSony)
+	s.mix.Devices[deskSony] = mixLevel{Volume: 70, Delay: 155}
+	check(targets(a), deskSony)
 	if s.sinks[deskSony].queue.lead != 8640 {
 		t.Fatal("incorrect delay")
 	}
 	s.pump()
-	s.mix.Mode = "solo"
-	s.mix.Target = deskBuds
-	check(deskBuds)
-	b.enabled = false
-	check()
-	s.mix.Fallback = true
-	check(deskSony)
-	b.enabled = true
-	check(deskBuds)
+	check(targets(a, b), deskSony, deskBuds)
 	b.lock = phone
-	check(deskSony)
-	a.lock = phone
-	check()
-	a.lock = ""
-	b.lock = ""
-	s.mix = mixSettings{Mode: "broadcast"}
-	check(deskSony, deskBuds)
+	check(targets(a, b), deskSony)
+	// Speakers have no control link. Group membership alone routes them.
+	check([]routeTarget{{deskBuds, nil}}, deskBuds)
+	check(nil)
 }
 
-func TestMixerPersistValidateAndIsolate(t *testing.T) {
+func TestMixerPersistValidateAndMigrate(t *testing.T) {
 	desktopFakes(t)
 	g := desktopHeadsets(config{Address: deskSony, Addresses: []string{}})
 	defer g.shutdown()
-	g.playback.backend = &testMix{}
 	set := func(a cmdArgs) {
 		t.Helper()
 		a.Action = "mix"
@@ -78,14 +71,12 @@ func TestMixerPersistValidateAndIsolate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	set(cmdArgs{Op: "mode", Mode: "private"})
-	set(cmdArgs{Op: "include", Address: deskSony, On: true})
 	set(cmdArgs{Op: "volume", Address: deskSony, Level: 0})
 	set(cmdArgs{Op: "delay", Address: deskSony, Level: 500})
 	s := g.playback.snapshot()
 	for _, a := range []cmdArgs{
 		{Op: "volume", Address: deskSony, Level: 101}, {Op: "delay", Address: deskSony, Level: -1}, {Op: "delay", Address: deskSony, Level: 501},
-		{Op: "mode", Mode: "solo", MAC: deskBuds}, {Op: "mode", Mode: "all"}, {Op: "include", Address: deskBuds, On: true}, {Op: "volume"},
+		{Op: "mode", Mode: "solo", MAC: deskBuds}, {Op: "include", Address: deskBuds, On: true}, {Op: "volume"},
 	} {
 		a.Action = "mix"
 		if g.command(a) == nil {
@@ -93,18 +84,30 @@ func TestMixerPersistValidateAndIsolate(t *testing.T) {
 		}
 	}
 	c := loadConfig()
-	if !reflect.DeepEqual(s.Mix, c.Mix) || c.Mix.Mode != "private" || c.Mix.level(deskSony) != (mixLevel{Volume: 0, Delay: 500, Include: true}) {
+	if !reflect.DeepEqual(s.Mix, c.Mix) || c.Mix.level(deskSony) != (mixLevel{Volume: 0, Delay: 500}) {
 		t.Fatal("settings changed", c.Mix)
 	}
 	set(cmdArgs{Op: "volume", Address: deskSony, Level: 100})
 	if s.Mix.level(deskSony).Volume != 0 {
 		t.Fatal("published snapshot mutated")
 	}
-	c.Mix.Mode = "bad"
-	g2 := desktopHeadsets(c)
+
+	// An active private share becomes an active group with the same headsets.
+	old := config{Member: "old", Playback: "virtual", Addresses: []string{deskSony, deskBuds},
+		Mix: mixSettings{Mode: "private", Devices: map[string]mixLevel{deskBuds: {Volume: 40, Include: true}, deskSony: {Volume: 90}}}}
+	g2 := desktopHeadsets(old)
 	defer g2.shutdown()
-	if g2.cfg.Mix.Mode != "private" || g2.cfg.Mix.level(deskSony).Include {
-		t.Fatal("corrupt mix failed open")
+	saved := loadConfig()
+	p := saved.Broadcast
+	if p == nil || len(p.Groups) != 1 || !p.Groups[0].Active || p.Groups[0].Source != "old" || !reflect.DeepEqual(p.Groups[0].Devices, []string{deskBuds}) {
+		t.Fatalf("share not migrated: %+v", p)
+	}
+	if saved.Mix.Mode != "" || saved.Mix.Devices[deskBuds] != (mixLevel{Volume: 40}) {
+		t.Fatalf("legacy mode kept or levels lost: %+v", saved.Mix)
+	}
+	old.Playback = ""
+	if p := legacyPlan(old, "old"); len(p.Groups) != 0 {
+		t.Fatal("stopped share became a group")
 	}
 }
 
@@ -164,17 +167,11 @@ func (m *refuseSony) render(id string, hz int) (renderStream, error) {
 	return m.testMix.render(id, hz)
 }
 
-func TestMixerBackupWhenPreferredFailsToOpen(t *testing.T) {
-	s := playbackSession{backend: &refuseSony{}, source: "virtual", sinks: map[string]*playbackSink{},
-		mix: mixSettings{Mode: "solo", Target: deskSony, Fallback: true, Devices: map[string]mixLevel{deskBuds: {Volume: 100, Include: true}}}}
+func TestMixerOneBusyOutputKeepsOthers(t *testing.T) {
+	s := playbackSession{backend: &refuseSony{}, source: "virtual", sinks: map[string]*playbackSink{}}
 	defer s.close()
-	st := s.reconcile([]*Headset{testPlayer(deskBuds), testPlayer(deskSony)})
+	st := s.reconcile(targets(testPlayer(deskBuds), testPlayer(deskSony)))
 	if st.Outputs[deskBuds] != "Routed" || st.Outputs[deskSony] != "device busy" {
 		t.Fatal(st)
-	}
-	s.mix.Fallback = false
-	s.reconcile([]*Headset{testPlayer(deskSony), testPlayer(deskBuds)})
-	if len(s.sinks) != 0 {
-		t.Fatal("solo leaked to non-approved backup")
 	}
 }

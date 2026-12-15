@@ -36,8 +36,10 @@ func AMStart(dir *C.char) *C.char {
 	cfg := loadConfig()
 	hs := configuredHeadset(cfg)
 	g := groupFor(hs)
-	g.cfg.Sync = cfg.Sync
+	g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast = cfg.Sync, cfg.Member, cfg.Broadcast
+	ensureMember(&g.cfg)
 	g.startSync()
+	g.startGroups()
 	androidServer.group = g
 	token := rand.Text()
 	androidServer.hs = hs

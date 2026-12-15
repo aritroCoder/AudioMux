@@ -43,7 +43,7 @@ func TestPlaybackIsolatedServer(t *testing.T) {
 	}
 	s := playbackSession{backend: backend, source: virtualSink, sinks: map[string]*playbackSink{}, mix: mixSettings{Devices: map[string]mixLevel{deskBuds: {Volume: 50, Delay: 90}}}}
 	defer s.close()
-	st := s.reconcile([]*Headset{testPlayer(deskSony), testPlayer(deskBuds)})
+	st := s.reconcile(targets(testPlayer(deskSony), testPlayer(deskBuds)))
 	if len(s.sinks) != 2 {
 		t.Fatal(st)
 	}

@@ -74,7 +74,9 @@ func controlKind(has func(uuid [16]byte) bool) string {
 func isAudio(cod uint32) bool { return cod == 0 || cod>>8&0x1F == 4 }
 
 type config struct {
-	Sync *syncConfig `json:"bluetooth_sync,omitempty"`
+	Sync      *syncConfig    `json:"bluetooth_sync,omitempty"`
+	Member    string         `json:"member_id,omitempty"`
+	Broadcast *broadcastPlan `json:"broadcast,omitempty"`
 	blocks
 	HandsFree     *bool       `json:"hands_free,omitempty"`
 	Address       string      `json:"address"`
@@ -167,6 +169,7 @@ func main() {
 		cfg.Address, cfg.Addresses = *address, nil
 	}
 	hs := desktopHeadsets(cfg)
+	hs.startGroups()
 	prepareShutdown = hs.shutdown
 	defer hs.shutdown()
 	stopping := make(chan os.Signal, 1)

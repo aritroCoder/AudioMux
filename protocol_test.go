@@ -18,8 +18,11 @@ import (
 
 const phone, laptop = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
 
-// On macOS the real one waits for the app's main run loop, which tests don't run.
-func init() { hostAddress = func() string { return "" } }
+// On macOS the real ones wait for the app's main run loop, which tests don't run.
+func init() {
+	hostAddress = func() string { return "" }
+	listPaired = func() ([]pairedDevice, error) { return nil, nil }
+}
 
 func unhex(s string) []byte {
 	b, err := hex.DecodeString(strings.ReplaceAll(s, " ", ""))

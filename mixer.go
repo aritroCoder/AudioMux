@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// Mixer snapshots are immutable after publication. Private and solo routes
-// never pick an unapproved headset, including after automatic reconnection.
+// Mixer snapshots are immutable after publication. Mode, Target, Fallback
+// and Include are only read to migrate the old shared playback modes.
 type mixSettings struct {
-	Mode     string              `json:"mode"`
+	Mode     string              `json:"mode,omitempty"`
 	Target   string              `json:"target,omitempty"`
 	Fallback bool                `json:"fallback,omitempty"`
 	Devices  map[string]mixLevel `json:"devices,omitempty"`
@@ -18,7 +18,7 @@ type mixSettings struct {
 type mixLevel struct {
 	Volume  int  `json:"volume"`
 	Delay   int  `json:"delay"`
-	Include bool `json:"include"`
+	Include bool `json:"include,omitempty"`
 }
 
 func (m mixSettings) level(addr string) mixLevel {
@@ -29,17 +29,8 @@ func (m mixSettings) level(addr string) mixLevel {
 }
 
 func (m mixSettings) validate() error {
-	switch m.Mode {
-	case "broadcast", "private":
-		if m.Target != "" || m.Fallback {
-			return errors.New("only solo mode accepts a preferred headset")
-		}
-	case "solo":
-		if checkMAC(m.Target) != nil || m.Target != strings.ToUpper(m.Target) {
-			return errors.New("choose a solo headset")
-		}
-	default:
-		return errors.New("unknown playback mode")
+	if len(m.Devices) > 64 {
+		return errors.New("too many audio devices")
 	}
 	for addr, v := range m.Devices {
 		if checkMAC(addr) != nil || addr != strings.ToUpper(addr) || v.Volume < 0 || v.Volume > 100 || v.Delay < 0 || v.Delay > 500 {
@@ -50,7 +41,7 @@ func (m mixSettings) validate() error {
 }
 
 // Each command updates only its own setting, so a second dashboard cannot
-// accidentally overwrite another headset's volume or change the routing mode.
+// accidentally overwrite another device's volume.
 func (g *headsetGroup) setMix(a cmdArgs) error {
 	r := &g.playback
 	if r.backend == nil {
@@ -59,25 +50,15 @@ func (g *headsetGroup) setMix(a cmdArgs) error {
 	c := g.cfg
 	m := &c.Mix
 	switch a.Op {
-	case "mode":
-		m.Mode, m.Target, m.Fallback = a.Mode, strings.ToUpper(a.MAC), a.On
-		if m.Target != "" {
-			if _, err := g.lookup(m.Target); err != nil {
-				return err
-			}
-		}
-	case "volume", "delay", "include":
-		if _, err := g.lookup(a.Address); err != nil {
+	case "volume", "delay":
+		if err := checkMAC(a.Address); err != nil {
 			return err
 		}
 		v := m.level(a.Address)
-		switch a.Op {
-		case "volume":
+		if a.Op == "volume" {
 			v.Volume = a.Level
-		case "delay":
+		} else {
 			v.Delay = a.Level
-		case "include":
-			v.Include = a.On
 		}
 		m.Devices = maps.Clone(m.Devices)
 		if m.Devices == nil {

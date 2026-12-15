@@ -22,9 +22,9 @@ const (
 
 func desktopFakes(t *testing.T) (*fakeHeadset, *fakeBuds) {
 	t.Helper()
-	oldDir, oldOpen := configDir, openLink
-	configDir = t.TempDir()
-	t.Cleanup(func() { configDir, openLink = oldDir, oldOpen })
+	oldDir, oldOpen, oldPlayback := configDir, openLink, systemPlayback
+	configDir, systemPlayback = t.TempDir(), &testMix{}
+	t.Cleanup(func() { configDir, openLink, systemPlayback = oldDir, oldOpen, oldPlayback })
 	sony := &fakeHeadset{inbox: make(chan []byte, 256), autoSwitch: 1, deviceReply: deviceList(0x37, 2, 1)}
 	buds := &fakeBuds{fakeHeadset: fakeHeadset{inbox: make(chan []byte, 256)}, sku: "SM-R410NZKAINU"}
 	var openedSony, openedBuds atomic.Bool

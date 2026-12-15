@@ -134,6 +134,9 @@ func (g *headsetGroup) syncStatus() syncStatus {
 // Connect, Disconnect and Block. Nothing waits for a peer under g.edit.
 func (g *headsetGroup) configureSync(a cmdArgs) error {
 	if a.Op == "stop" {
+		if g.cfg.Sync != nil && !g.cfg.Sync.Host {
+			g.keepOwnGroups()
+		}
 		g.stopSync()
 		g.cfg.Sync = nil
 		return writeConfig(g.cfg)
@@ -371,15 +374,39 @@ func (s *syncGroup) reconcile() {
 			matches[s.id(addr)] = m
 		}
 	}
+	self := g.groupSelf()
+	var plan *broadcastPlan
+	if s.host {
+		plan = &broadcastPlan{}
+		if g.cfg.Broadcast != nil {
+			plan = g.cfg.Broadcast
+		}
+	}
 	outgoing := make(map[*syncPeer]syncFrame)
 	s.mu.Lock()
+	var members []groupMember
+	if s.host && self.ID != "" {
+		members = append(members, self)
+		for _, p := range s.peers {
+			if p.ctx.Err() == nil && p.member != nil && len(members) < maxMembers &&
+				!slices.ContainsFunc(members, func(m groupMember) bool { return m.ID == p.member.ID }) {
+				members = append(members, *p.member)
+			}
+		}
+	}
 	for _, p := range s.peers {
 		if p.ctx.Err() != nil {
 			continue
 		}
 		out := make(map[string]*sharedState)
 		turns := make(map[string]string)
-		outgoing[p] = syncFrame{Inventory: true, Devices: out, Locks: make(map[string]lockSignal), Coordinated: true, Turns: turns}
+		frame := syncFrame{Inventory: true, Devices: out, Locks: make(map[string]lockSignal), Coordinated: true, Turns: turns}
+		if s.host {
+			frame.Members, frame.Plan = members, plan
+		} else if self.ID != "" {
+			frame.Member = &self
+		}
+		outgoing[p] = frame
 		if !s.host {
 			// Offer our IDs. The host replies only for matches.
 			for id, m := range matches {
@@ -580,10 +607,18 @@ func syncAction(a cmdArgs) bool {
 }
 
 func (s *syncGroup) execute(from *syncPeer, a cmdArgs) error {
+	g := s.owner
+	if a.Action == "broadcast" && s.host {
+		g.edit.Lock()
+		defer g.edit.Unlock()
+		if g.syncing != s || from.ctx.Err() != nil {
+			return errSyncLost
+		}
+		return g.editGroupsLocked(a)
+	}
 	if !syncAction(a) || checkMAC(a.Address) != nil {
 		return errors.New("command unavailable over Bluetooth sync")
 	}
-	g := s.owner
 	g.edit.Lock()
 	if g.syncing != s || from.ctx.Err() != nil {
 		g.edit.Unlock()

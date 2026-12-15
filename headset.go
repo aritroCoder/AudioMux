@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -44,6 +45,17 @@ type cmdArgs struct {
 	Op      string `json:"op"`
 	MAC     string `json:"mac"`
 	Theme   string `json:"theme"`
+	// Broadcast group edits name the plan version they were based on.
+	Group   *broadcastGroup `json:"group,omitempty"`
+	Version uint64          `json:"version,omitempty"`
+}
+
+// A broadcast group holds playback on the computer that plays its audio.
+// Unlike a session lock, it is reapplied after every reconnect.
+type groupHold struct {
+	ID, Name  string
+	Target    string // computer Bluetooth address; "" while unknown
+	Exclusive bool   // disconnect other sources, except the controlling computer
 }
 
 // Headset keeps the control link up, tracks state, and runs commands.
@@ -63,6 +75,9 @@ type Headset struct {
 	requestID     string // lock requested here via a group member
 	groupOutput   groupOutput
 	remote        *remoteControl
+	hold          groupHold
+	held          bool      // lock was set by hold
+	connectAt     time.Time // last request for the headset to connect to the hold target
 	mediaOnly     bool
 	restoreSwitch string // headset whose native fix we must release, including after a link loss
 	switchAt      time.Time
@@ -119,10 +134,10 @@ func makeController(c config, start bool) *Headset {
 // ---- public API (called from HTTP handlers) -------------------------------------------------
 
 func (h *Headset) snapshotJSON() ([]byte, error) {
-	return h.snapshotWith(nil, nil, syncStatus{})
+	return h.snapshotWith(nil, nil, syncStatus{}, nil)
 }
 
-func (h *Headset) snapshotWith(others map[string]json.RawMessage, playback *playbackState, syncInfo syncStatus) ([]byte, error) {
+func (h *Headset) snapshotWith(others map[string]json.RawMessage, playback *playbackState, syncInfo syncStatus, groups *broadcastView) ([]byte, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	calls := h.outputState()
@@ -132,6 +147,7 @@ func (h *Headset) snapshotWith(others map[string]json.RawMessage, playback *play
 	}
 	return json.Marshal(struct {
 		Sync     syncStatus                 `json:"bluetooth_sync"`
+		Groups   *broadcastView             `json:"broadcast,omitempty"`
 		Remote   bool                       `json:"remote,omitempty"`
 		Playback *playbackState             `json:"playback,omitempty"`
 		Other    map[string]json.RawMessage `json:"other_headsets"`
@@ -142,10 +158,11 @@ func (h *Headset) snapshotWith(others map[string]json.RawMessage, playback *play
 		Address         string   `json:"address"`
 		Local           string   `json:"local,omitempty"`
 		Lock            string   `json:"lock,omitempty"`
+		Hold            string   `json:"hold,omitempty"` // name of the broadcast group holding playback
 		AutoReconnect   bool     `json:"auto_reconnect"`
 		Theme           string   `json:"theme"`
 		Enabled         bool     `json:"enabled"`
-	}{syncInfo, h.remote != nil, playback, others, calls, state, h.blocks.Headsets, sources, h.address, h.local, lock, h.autoReconnect, h.theme, h.enabled})
+	}{syncInfo, groups, h.remote != nil, playback, others, calls, state, h.blocks.Headsets, sources, h.address, h.local, lock, h.hold.Name, h.autoReconnect, h.theme, h.enabled})
 }
 
 func (h *Headset) setTheme(t string) error {
@@ -162,9 +179,30 @@ func (h *Headset) setTheme(t string) error {
 // The headset can still prioritize hands-free calls over media.
 func (h *Headset) setLock(mac string) error { return h.applyLock(mac, false, rand.Text()) }
 
+func (v groupHold) refuse() error {
+	return fmt.Errorf("broadcast group “%s” holds this headset. Deactivate the group to change playback", v.Name)
+}
+
+func (h *Headset) holdForGroup(v groupHold) {
+	h.mu.Lock()
+	changed := h.hold != v
+	h.hold = v
+	live := changed && h.link != nil
+	h.mu.Unlock()
+	if live {
+		go h.reconcile()
+	}
+}
+
 func (h *Headset) applyLock(mac string, remote bool, id string) error {
 	h.fixMu.Lock()
 	defer h.fixMu.Unlock()
+	h.mu.Lock()
+	hold := h.hold
+	h.mu.Unlock()
+	if hold.ID != "" {
+		return hold.refuse()
+	}
 	var l io.ReadWriteCloser
 	if mac != "" {
 		if err := checkMAC(mac); err != nil {
@@ -224,8 +262,64 @@ func (h *Headset) reconcile() {
 	h.reconcileLocked()
 }
 
+// Lock to the hold target while it is connected, otherwise ask the headset
+// to connect to it. The controlling computer is never disconnected, since
+// that would close the control link. Caller holds fixMu.
+func (h *Headset) applyHold(l io.ReadWriteCloser) {
+	h.mu.Lock()
+	v, k := h.hold, h.state.peripheral
+	if v.Target == "" || h.sourceBlocked(v.Target) {
+		if h.held {
+			h.stopCallOutput()
+			h.lock, h.lockID, h.mediaOnly, h.held = "", "", false, false
+		}
+		h.mu.Unlock()
+		return
+	}
+	if l == nil || h.link != l || k == nil || h.state.Status != "connected" || h.state.Devices == nil {
+		h.mu.Unlock()
+		return
+	}
+	connected := slices.ContainsFunc(h.state.Devices, func(d Device) bool { return strings.EqualFold(d.MAC, v.Target) && d.Connected })
+	if connected && (h.lock != v.Target || !h.held) {
+		h.stopCallOutput()
+		h.lock, h.lockID, h.mediaOnly, h.held, h.switchAt = v.Target, rand.Text(), true, true, time.Time{}
+	} else if !connected && h.held && h.lock != "" {
+		h.lock, h.lockID = "", "" // the group's source changed
+	}
+	var requests []msg
+	now := time.Now()
+	if h.disconnectAt == nil {
+		h.disconnectAt = make(map[string]time.Time)
+	}
+	for _, d := range h.state.Devices {
+		if v.Exclusive && h.local != "" && d.Connected && !strings.EqualFold(d.MAC, v.Target) && !strings.EqualFold(d.MAC, h.local) &&
+			checkMAC(d.MAC) == nil && now.Sub(h.disconnectAt[d.MAC]) >= lockRetry {
+			h.disconnectAt[d.MAC] = now
+			m, _ := deviceAction(*k, "disconnect", d.MAC)
+			requests = append(requests, m)
+		}
+	}
+	if !connected && now.Sub(h.connectAt) >= 5*time.Second &&
+		slices.ContainsFunc(h.state.Devices, func(d Device) bool { return strings.EqualFold(d.MAC, v.Target) }) {
+		h.connectAt = now
+		m, _ := deviceAction(*k, "connect", v.Target)
+		requests = append(requests, m)
+	}
+	h.mu.Unlock()
+	for _, m := range requests {
+		if !h.requestOn(l, m, 1) {
+			return
+		}
+	}
+	if len(requests) > 0 {
+		h.queryState(l, getDevices(*k), true)
+	}
+}
+
 func (h *Headset) reconcileLocked() {
 	l := h.current()
+	h.applyHold(l)
 	h.enforceBlocks(l)
 	h.mu.Lock()
 	if l == nil || h.link != l {
@@ -330,7 +424,7 @@ func (h *Headset) disconnectLocked() {
 	h.stopCallOutput()
 	h.remote = nil
 	h.ticket = ""
-	h.enabled, h.lock = false, ""
+	h.enabled, h.lock, h.held = false, "", false
 	if h.running {
 		poke(h.wake)
 	}
@@ -419,11 +513,14 @@ func (h *Headset) command(a cmdArgs) error {
 	defer h.fixMu.Unlock()
 	a.MAC = strings.ToUpper(a.MAC)
 	h.mu.Lock()
-	kind, lock, l := h.state.peripheral, h.lock, h.link
+	kind, lock, l, hold := h.state.peripheral, h.lock, h.link, h.hold
 	blocked := h.sourceBlocked(a.MAC)
 	h.mu.Unlock()
 	if kind == nil {
 		return errors.New("this headset doesn't expose device management")
+	}
+	if hold.ID != "" && (a.Action == "play_here" || a.Action == "device" && a.Op != "connect" && strings.EqualFold(a.MAC, hold.Target)) {
+		return hold.refuse()
 	}
 	switch a.Action {
 	case "device":
@@ -630,7 +727,7 @@ func (h *Headset) session(l io.ReadWriteCloser, buds bool) string {
 	if h.link == l {
 		h.requestID = ""
 		h.stopCallOutput()
-		h.link, h.lock = nil, ""
+		h.link, h.lock, h.held = nil, "", false
 		h.state.Status = "disconnected"
 		h.state.Devices, h.state.AutoSwitch = nil, nil
 	}
@@ -669,7 +766,7 @@ func (h *Headset) initialise(l io.ReadWriteCloser) {
 		}
 		h.mu.Lock()
 		locked := h.lock != "" || h.restoreSwitch != "" && h.restoreSwitch == h.address
-		guarded := locked || len(h.blocks.Sources[h.address]) > 0
+		guarded := locked || h.hold.Target != "" || h.held || len(h.blocks.Sources[h.address]) > 0
 		fixable := h.state.fixable
 		h.mu.Unlock()
 		if k := h.peripheral(); k != nil && (due || guarded) {
@@ -771,12 +868,14 @@ func (h *Headset) handle(l io.ReadWriteCloser, p packet) {
 			return strings.EqualFold(d.MAC, h.lock) && d.Connected
 		}) {
 		h.stopCallOutput()
-		h.lock = ""
-		h.state.notice("Playback lock released: the device disconnected")
+		if !h.held {
+			h.state.notice("Playback lock released: the device disconnected")
+		}
+		h.lock = "" // a group hold locks again when the target reconnects
 	}
 	reconcile := (devicesChanged || switchVersion != h.state.switchVersion ||
 		p.kind == kindCmd2 && len(p.payload) >= 2 && p.payload[0] == 0x3D && p.payload[1] == 1) &&
-		(h.lock != "" || h.restoreSwitch != "" || len(h.blocks.Sources[h.address]) > 0)
+		(h.lock != "" || h.restoreSwitch != "" || h.hold.Target != "" || len(h.blocks.Sources[h.address]) > 0)
 	h.mu.Unlock()
 	if reconcile {
 		go h.reconcile() // not inline: the ACKs arrive on this goroutine
@@ -894,7 +993,7 @@ func (h *Headset) drop() {
 	l := h.link
 	h.link = nil
 	h.stopCallOutput()
-	h.lock = ""
+	h.lock, h.held = "", false
 	h.state.Status, h.state.Error = "disconnected", ""
 	h.state.Devices, h.state.AutoSwitch = nil, nil
 	h.mu.Unlock()

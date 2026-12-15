@@ -36,7 +36,7 @@ On desktop, the app also puts an icon in the notification area (the menu bar on 
 
 ### Bluetooth sync
 
-Use **Settings → Bluetooth sync** when AudioMux is installed on more than one device and those copies should stay in sync. Sync is optional. It uses a direct Bluetooth Classic connection between apps and works without Wi-Fi, an internet connection or an account. The apps exchange status and commands. Audio stays on each device, so this feature does not align playback across computers.
+Use **Settings → Bluetooth sync** when AudioMux is installed on more than one device and those copies should stay in sync. Sync is optional. It uses a direct Bluetooth Classic connection between apps and works without Wi-Fi, an internet connection or an account. The apps exchange status, commands and [broadcast groups](#broadcast-groups). Audio stays on each device, so this feature does not align playback across computers.
 
 1. Choose a Windows, macOS or Linux computer to host the group. Pair each other computer or Android phone with it in the system Bluetooth settings. Keep the host running and in Bluetooth range.
 2. On the host, select **Create group**, then **Show code**. On each other device, enter that private code and select **Join group**. Android can join while the app is open.
@@ -47,32 +47,49 @@ When the group is online, updated apps take turns opening each headset’s contr
 
 **Bluetooth connected but controls unavailable on Windows?** The headset can accept audio while refusing control requests. AudioMux retries automatically when auto-reconnect is on. Select **Retry now** to skip the wait. An app outside the group, such as Sony Sound Connect, may keep a control session open. AudioMux cannot force that app to release it. Close the other app and retry. If controls still fail, turn the headset off and back on.
 
-**Trust the group members.** The code is a reusable group key saved in local app settings. Anyone with it in Bluetooth range may be able to join. End the group and create a new one if the code is exposed. The host relays shared headset details, including Sony's paired sources. The current controller's source blocks replace the other participants' saved blocks for that headset, including when the list is empty. Those changes remain after leaving.
+**Trust the group members.** The code is a reusable group key saved in local app settings. Anyone with it in Bluetooth range may be able to join. End the group and create a new one if the code is exposed. The host relays shared headset details, including Sony's paired sources. The current controller's source blocks replace the other participants' saved blocks for that headset, including when the list is empty. Those changes remain after leaving. Each member also shares its device name and the names and addresses of its paired audio devices, for the Groups map. Joining replaces this device's broadcast groups with the host's. Leaving keeps only the groups this computer plays.
 
 - **Shared controls** include battery, codec, noise control and EQ where supported. For Sony, members can also switch playback, connect or disconnect sources, lock media and edit source blocks. A group lock requires approval on the playing computer before it can start hands-free audio. Power off, pairing mode and forgetting a source require the controlling app.
-- **Local choices** include blocking a headset, auto-reconnect, appearance, hands-free settings and the playback mixer, including volume and delay.
+- **Local choices** include blocking a headset, auto-reconnect, appearance, hands-free settings, the capture source and device levels.
 - **If a connection drops**, AudioMux clears the mirrored state. With auto-reconnect enabled it tries to control the headset directly. Locks belong to a live headset session and do not transfer. The group reconnects automatically when the host is reachable again. If multiple members have a direct control link, the host wins, followed by the earliest linked member.
 
-### Shared playback
+### Broadcast groups
 
-Connect the headsets, then open **Settings → Playback**. Choose a mode and select **Start sharing**. Sharing is off by default. It stays active in the tray and resumes after restart until you select **Stop sharing**. Sound sent to the selected output can include notifications, meetings and other apps. Audiomux processes the stereo samples locally and saves no audio.
+Select **Groups** in the sidebar to see every computer in your [Bluetooth group](#bluetooth-sync), the audio devices each one has paired, and how they connect. A device paired with several members appears once. Without sync, the map shows this computer only.
 
-| Mode | Who hears the shared stream |
+A broadcast group plays one computer's audio on a set of audio devices. Select **New group**, or **+** on a computer or device, then name the group, choose the computer it **Plays from** and check its devices. A device can be paired with any member, not only the source. Each computer can play one group and each device can belong to one group. Create as many groups as you need, and turn each one on or off with its switch.
+
+| Link | Meaning |
 | --- | --- |
-| **Broadcast** | Every connected headset, including new arrivals and automatic reconnects. |
-| **Private** | Only headsets marked **Allow**. Newly discovered devices start excluded. |
-| **Solo** | The preferred headset. If you enable failover, one approved backup can take over when the preferred output disappears or fails to open. The preferred output takes over again when it returns. |
+| Green | In use: the device plays the group's audio or is locked to its source. |
+| Grey | Standby: the group is off, or the device is waiting for audio or a connection. |
+| Dashed | Offline: the source or the device is out of reach. |
 
-**For private listening use a virtual output.** A physical device chosen as the source still receives sound directly from the OS, regardless of mixer mode, playback lock, volume or mute. Audiomux labels it **Direct** and prevents a second copy from feeding back into it. **Routed** means audiomux opened a stream to that headset. A headset locked to another source is excluded from forwarding. Headsets stay registered in system settings so the audio service can reopen their outputs.
+While a group is active, its devices are held for the source computer:
+
+- **Sony headsets** lock media playback to the source, even when another member controls the headset. If the source is paired but not connected, the headset is asked to connect to it. **Lock**, **Play here**, blocking the source and disconnecting it are refused until you turn the group off. Turn on **Exclusive** to also disconnect other phones and computers from the headset. The computer controlling the headset always stays connected.
+- **Galaxy Buds and other speakers** are labelled **Not lockable**. The source plays to them while they're connected to it, but AudioMux can't stop another device from taking them over.
+- Holds lock media only and never start hands-free mode. They survive restarts and reconnects. If the source computer disappears, its devices stay held for 60 seconds, then they're released until it returns.
+- The group host keeps the groups. Every edit names the version it was based on, so two dashboards can't silently overwrite each other. While the host is out of reach, members show the last saved groups and editing is paused. Groups need AudioMux updated on every member, including the host.
+
+**Audio between computers is not included yet.** A device plays the group's audio only through the source computer itself. A device connected only to another member shows **Connect it to** the source, and Sony headsets switch automatically.
+
+#### Capturing the source's audio
+
+To send one computer's audio to several devices at once, choose a **Capture source** in **Settings → Playback** on that computer. AudioMux captures it only while that computer's group is active. **Stop** in the banner or tray turns the group off. Sound sent to the selected output can include notifications, meetings and other apps. Audiomux processes the stereo samples locally and saves no audio. Without a capture source, locked Sony headsets still play the computer's own output.
+
+**For private listening use a virtual output.** A physical device chosen as the source still receives sound directly from the OS, regardless of the group, playback lock, volume or mute. Audiomux labels it **Direct** and prevents a second copy from feeding back into it. **Routed** means audiomux opened a stream to that device. A headset locked to another source is excluded from forwarding. Headsets stay registered in system settings so the audio service can reopen their outputs.
 
 - **Windows.** Choose a stereo playback source. For example, choose the Sony in Windows and in audiomux to mirror it to the Buds. For independent outputs, install a signed virtual cable such as [VB-CABLE](https://vb-audio.com/Cable/) separately. Choose its stereo playback endpoint (**CABLE Input**) in both places. You can rename it **audiomux** in Windows Sound. **App volume mixer** opens the Windows controls for routing individual apps to the cable or directly to another output. [WASAPI loopback](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording) can miss protected and exclusive-mode streams.
 - **Mac.** Install [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) separately. Choose it in audiomux and as the playback device for the system or your audio app. Allow audio input access when prompted. The mixer reads the selected virtual loopback and opens Core Audio queues for matching Bluetooth outputs. It never chooses a physical microphone for sharing. Audio MIDI Setup is also available for configuring native multi-output devices.
-- **Linux.** With PipeWire-Pulse or PulseAudio running, start sharing to create an **audiomux** stereo output. Select it in the system sound panel or open **Route individual apps** to move an active stream. A stream selection lasts for that stream. Audiomux removes the virtual sink when sharing stops. Manual builds need libpulse and pactl with JSON support.
-- **Android.** Open **Settings → Playback → Media output** for the Android output switcher or the system volume panel. Multiple simultaneous outputs depend on the phone's system software. The Android app does not install a driver or capture other apps' audio.
+- **Linux.** With PipeWire-Pulse or PulseAudio running, AudioMux creates an **audiomux** stereo output while the group plays. Select it in the system sound panel or open **Route individual apps** to move an active stream. A stream selection lasts for that stream. Audiomux removes the virtual sink when the group stops. Manual builds need libpulse and pactl with JSON support.
+- **Android.** Phones can join groups as members and share their paired devices, but can't be a group's source. Open **Settings → Playback → Media output** for the Android output switcher or the system volume panel. Multiple simultaneous outputs depend on the phone's system software.
 
-Set **Volume** separately for each routed copy. To align two headsets, play a steady beat and increase **Delay** on the one you hear first. Adjustments range from 0 to 500 ms. Audiomux tracks buffer levels and adjusts the sample rate slightly to correct clock drift. Bluetooth and OS buffering can still introduce audible timing differences.
+Set **Volume** separately for each routed copy under **Device levels**. To align two devices, play a steady beat and increase **Delay** on the one you hear first. Adjustments range from 0 to 500 ms. Audiomux tracks buffer levels and adjusts the sample rate slightly to correct clock drift. Bluetooth and OS buffering can still introduce audible timing differences.
 
-Switch your apps back to a physical output before quitting or stopping sharing. A virtual cable alone sends no sound to the headphones. The installer does not change your default device, install kernel drivers or hide physical endpoints.
+Switch your apps back to a physical output before quitting or turning the group off. A virtual cable alone sends no sound to the headphones. The installer does not change your default device, install kernel drivers or hide physical endpoints.
+
+Earlier versions shared playback with Broadcast, Private and Solo modes. An active share is kept as an active **Shared playback** group on the same devices. Solo keeps only the preferred headset. On a sync member, the host's groups replace it once the host is updated, so recreate it there.
 
 ### Platform notes
 
@@ -140,7 +157,8 @@ CI (`.github/workflows/build.yml`) builds Android independently, checks lint, AP
 | `protocol.go` | Sony frame format, commands, and parsing of replies |
 | `buds.go` | The same for Galaxy Buds, plus their session start-up |
 | `headsets.go` | Desktop controller registry, saved connections and per-headset commands |
-| `playback*.go` | Shared playback and WASAPI, Core Audio and PipeWire-Pulse adapters |
+| `broadcast.go` | Broadcast group plans, member reports, group holds and the source grace period |
+| `playback*.go` | Capture and per-device routing, and WASAPI, Core Audio and PipeWire-Pulse adapters |
 | `mixer.go` | Per-device gain, delay, clock drift compensation and saved routing choices |
 | `headset.go` | Connection loop, keepalive, reconnect, playback lock and ACK/sequence handling |
 | `call_output*.go` | Hands-free lock lifecycle, Windows shared output and macOS input |
@@ -157,6 +175,7 @@ CI (`.github/workflows/build.yml`) builds Android independently, checks lint, AP
 ## Status
 
 - **Bluetooth sync** has automated tests with three app instances, simulated headset links, and a private D-Bus session for Linux profile registration. Physical Bluetooth connections between apps have not been tested yet.
+- **Broadcast groups** have automated tests for plan rules, Sony holds, exclusive mode, edits through the host and the grace period, using simulated headsets and links. They have not been run on real hardware.
 - **Windows:** tested end to end against a real WH-CH720N (firmware 1.1.4), including the installer, the native window and the single-instance check. Status, battery, codec, firmware, noise control, EQ and the paired-device list all work.
 - **Galaxy Buds:** tested on Windows against a real Buds Core (firmware R410XXU0AYI2): connection, model, firmware, battery, noise modes and EQ presets work. Other Buds models follow GalaxyBudsClient's layouts and haven't been run against hardware.
 - **Android:** builds the shared Go protocol engine and native Bluetooth bridge. CI checks launch and API behavior on an emulator; physical headset connections have not been verified on Android.

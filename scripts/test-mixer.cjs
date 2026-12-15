@@ -3,20 +3,39 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
-const sony = "10:20:30:40:50:6A", buds = "10:20:30:40:50:6B";
+const sony = "10:20:30:40:50:6A", buds = "10:20:30:40:50:6B", speaker = "10:20:30:40:50:6C";
 const paired = [
   { address: sony, kind: "sony", name: "WH-CH720N" },
   { address: buds, kind: "galaxy", name: "Buds Core" }
 ];
-const mix = { mode: "broadcast", devices: {} };
+const mix = { devices: {} };
 const playback = { source: "", platform: "windows", mix };
+const self = "pcmember", studio = "macmember";
+const broadcast = { self, version: 0, editable: true, groups: [], members: [
+  { id: self, name: "PC", platform: "windows", devices: [
+    { address: sony, name: "WH-CH720N", kind: "sony", connected: true, control: true },
+    { address: buds, name: "Buds Core", kind: "galaxy", connected: true }
+  ] },
+  { id: studio, name: "Studio Mac", platform: "darwin", address: "00:11:22:33:44:66", devices: [
+    { address: speaker, name: "Speaker <u>x</u>", connected: true }
+  ] }
+] };
+
+// This computer captures only while its own group is active.
+function broadcastPlayback() {
+  const mine = broadcast.groups.find(g => g.source === self && g.active);
+  playback.source = mine && playback.capture || "";
+  playback.outputs = Object.fromEntries((playback.source ? mine.devices : []).map(a =>
+    [a, playback.source === "physical" && a === sony ? "Direct" : "Routed"]));
+  for (const d of broadcast.members[0].devices) d.route = playback.outputs[d.address];
+}
 const app = { id: "7:42:Music", name: "Music <app>", output: "speakers" };
 const groupCode = "AABBCCDDEEFF-ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-let startup = true;
+let startup = true, staleEdit = false;
 const state = {
   call_output: { platform:"windows", enabled:false },
   bluetooth_sync: { can_host:true, count:0, common:0 },
-  ...paired[0], enabled: true, status: "connected", playback,
+  ...paired[0], enabled: true, status: "connected", playback, broadcast,
   other_headsets: { [buds]: { ...paired[1], enabled: true, status: "connected" } }
 };
 
@@ -65,17 +84,31 @@ async function respond(route) {
         state.remote = false;
       }
     } else if (a.action === "playback") {
-      playback.source = a.source;
-      playback.outputs = a.source ? { [sony]: a.source === "physical" ? "Direct" : "Routed", [buds]: "Routed" } : {};
+      playback.capture = a.source;
+      broadcastPlayback();
+    } else if (a.action === "broadcast") {
+      if (staleEdit || a.version !== broadcast.version) {
+        staleEdit = false;
+        return route.fulfill({ status: 400, json: { error: "broadcast groups changed on another device" } });
+      }
+      if (a.op === "save") {
+        const g = { ...a.group, devices: [...a.group.devices].sort(), online: true }, i = broadcast.groups.findIndex(x => x.id === g.id);
+        assert.ok(g.name && g.source && Array.isArray(g.devices));
+        if (i < 0) broadcast.groups.push({ ...g, id: "g" + (broadcast.version + 1) });
+        else broadcast.groups[i] = g;
+      } else if (a.op === "activate") broadcast.groups.find(g => g.id === a.code).active = a.on;
+      else {
+        assert.equal(a.op, "delete");
+        broadcast.groups = broadcast.groups.filter(g => g.id !== a.code);
+      }
+      broadcast.version++;
+      broadcastPlayback();
     } else if (a.action === "move_stream") {
       assert.equal(a.code, app.id);
       app.output = a.source;
     } else if (a.action === "mix") {
-      if (a.op === "mode") Object.assign(mix, { mode: a.mode, target: a.mac, fallback: a.on });
-      else {
-        const level = mix.devices[a.address] ||= { volume: 100, delay: 0 };
-        level[a.op] = a.op === "include" ? a.on : a.level;
-      }
+      assert.ok(a.op === "volume" || a.op === "delay");
+      (mix.devices[a.address] ||= { volume: 100, delay: 0 })[a.op] = a.level;
     } else throw new Error("Unexpected action " + a.action);
   }
   return route.fulfill({ json: {} });
@@ -176,25 +209,71 @@ async function run() {
     assert.equal(await page.inputValue("#syncCode"), "");
     await page.click('[data-page="playback"]');
     assert.equal(await page.isVisible("#hfEnabled"), true);
+    assert.equal(await page.locator("[data-mix-mode], [data-mix=include]").count(), 0);
     await page.selectOption("#routeSource", "virtual");
     await page.click("#startRoute");
-    await page.waitForSelector("#routing [data-stop-route]");
+    await page.waitForSelector("#clearRoute");
     assert.equal(await page.locator("#routeSource audio").count(), 0);
-    await page.click('[data-mix-mode="private"]');
+    assert.equal(playback.source, "", "captured without an active group");
+    assert.match(await page.textContent("#routeHint"), /Create a broadcast group/);
+    await page.click("#showGroups");
+    await page.waitForSelector("#groupsView");
+    assert.equal(await page.isVisible("#controls"), false);
+    assert.equal(await page.locator("#mapNodes u").count(), 0);
+    for (const name of ["PC", "Studio Mac", "WH-CH720N", "Buds Core", "Speaker <u>x</u>"])
+      assert.equal(await page.locator("#mapNodes .node b", { hasText: name }).count(), 1, name);
+    assert.equal(await page.locator('[data-device="' + speaker + '"] .tags').textContent(), "Not lockable");
+    await page.click('#mapNodes .plus[data-new="' + self + '"]');
+    assert.equal(await page.inputValue("#groupSource"), self);
+    await page.fill("#groupName", "Desk");
+    await page.check('#groupDevices input[value="' + sony + '"]');
+    await page.check('#groupDevices input[value="' + buds + '"]');
+    await page.click("#saveGroup");
+    await page.waitForSelector("#groupEditor", { state: "hidden" });
+    assert.deepEqual(broadcast.groups[0].devices, [sony, buds]);
+    assert.equal(playback.source, "virtual");
+    await page.waitForFunction(() => document.querySelectorAll("#mapLinks path.use").length === 3);
+    await page.fill("#mapFind", "buds");
+    assert.equal(await page.locator("#mapNodes .node.hit").count(), 1);
+    assert.match(await page.locator("#mapNodes .node.hit").textContent(), /Buds Core/);
+    await page.fill("#mapFind", "");
+    await page.click('[data-plus="' + speaker + '"]');
+    await page.click('[data-add="' + speaker + '"]');
+    await page.waitForFunction(() => primary.broadcast.groups[0].devices.length === 3);
+    assert.match(await page.locator('[data-device="' + speaker + '"] small').first().textContent(), /On Studio Mac · Connect it to this computer/);
+    await page.click("#newGroup");
+    assert.deepEqual(await page.locator("#groupSource option").allTextContents(), ["Studio Mac"]);
+    assert.equal(await page.isDisabled('#groupDevices input[value="' + sony + '"]'), true);
+    await page.click("#cancelGroup");
+    // An edit based on an old plan is refused and the switch flips back.
+    staleEdit = true;
+    await page.click('[data-activate="g1"]');
+    await page.waitForFunction(() => document.querySelector("#toast").textContent.includes("changed on another device"));
+    assert.equal(await page.isChecked('[data-activate="g1"]'), true);
+    await page.uncheck('[data-activate="g1"]');
+    await page.waitForFunction(() => !primary.broadcast.groups[0].active);
+    assert.equal(playback.source, "");
+    await page.waitForFunction(() => !document.querySelector("#mapLinks path.use"));
+    await page.check('[data-activate="g1"]');
+    await page.waitForFunction(() => primary.playback.source === "virtual");
+    Object.assign(state, { hold: "Desk", lock: "00:11:22:33:44:55", local: "00:11:22:33:44:55",
+      devices: [{ mac: "00:11:22:33:44:55", name: "PC", connected: true, playing: true }, { mac: "00:11:22:33:44:77", name: "Phone", connected: true }] });
+    await page.click('#paired .pick[data-addr="' + sony + '"]');
+    await page.waitForSelector("#routeBanner");
+    assert.match(await page.textContent("#routeSummary"), /Broadcasting “Desk”/);
+    assert.match(await page.textContent("#policy"), /Held by the broadcast group “Desk”/);
+    assert.equal(await page.locator('#devices [data-act="play_here"], #devices [data-act="lock"]').count(), 0);
+    await page.click("#devices [data-groups]");
+    await page.waitForSelector("#groupsView");
+    for (const key of ["hold", "lock", "local", "devices"]) delete state[key];
+    await page.click("#settingsBtn");
+    await page.click('[data-page="playback"]');
     const row = page.locator('[data-output="' + buds + '"]');
-    await row.locator('[data-mix="include"]').check();
-    await page.waitForFunction(a => primary.playback.mix.devices[a]?.include, buds);
     await row.locator('[data-mix="volume"]').press("ArrowLeft");
     await page.waitForFunction(a => primary.playback.mix.devices[a]?.volume === 99, buds);
     await row.locator('[data-mix="delay"]').press("ArrowRight");
     await page.waitForFunction(a => primary.playback.mix.devices[a]?.delay === 5, buds);
     assert.equal(mix.devices[sony], undefined);
-    await page.click('[data-mix-mode="solo"]');
-    await page.waitForSelector("#soloTarget");
-    assert.equal(mix.target, sony);
-    await page.check("#soloFallback");
-    await page.waitForFunction(() => primary.playback.mix.fallback);
-    assert.equal(await row.locator('[data-mix="include"]').isChecked(), true);
     for (const width of [320, 390, 760, 1150, 1450]) {
       await page.setViewportSize({ width, height: 850 });
       if (width >= 1150) {
@@ -217,20 +296,30 @@ async function run() {
     await page.goto("http://localhost/?tray");
     await page.click("#trayStop");
     await page.waitForFunction(() => primary.playback?.source === "");
+    assert.equal(broadcast.groups[0].active, false);
     playback.platform = "linux";
     await page.setViewportSize({ width: 850, height: 950 });
     await page.goto("http://localhost/");
+    await page.click("#groupsBtn");
+    await page.check('[data-activate="g1"]');
     await page.click("#settingsBtn");
     await page.click('[data-page="playback"]');
+    await page.selectOption("#routeSource", "audiomux");
     await page.click("#startRoute");
     await page.click("#appRouting summary");
     await page.selectOption("#routeApps select", "audiomux");
     await page.waitForFunction(() => document.querySelector("#routeApps option[selected]")?.value === "audiomux");
     assert.equal(app.output, "audiomux");
     assert.equal(await page.locator("#routeApps app").count(), 0);
-    await page.click("#routing [data-stop-route]");
+    await page.click("#clearRoute");
     await page.waitForFunction(() => !primary.playback.source);
     assert.equal(await page.locator("#appRouting").isVisible(), false);
+    await page.click("#done");
+    await page.click('[data-edit="g1"]');
+    page.once("dialog", d => d.accept());
+    await page.click("#deleteGroup");
+    await page.waitForFunction(() => !primary.broadcast.groups.length);
+    await page.waitForSelector('#mapNodes [data-key="first"]');
     playback.platform = "darwin";
     await page.goto("http://localhost/");
     await page.click("#settingsBtn");

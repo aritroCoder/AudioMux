@@ -24,6 +24,15 @@ type headsetGroup struct {
 	edit     sync.Mutex // serialize changes to the saved connection list and preferences
 	cfg      config
 	playback playbackRouter
+	groups   groupState
+}
+
+// A stable installation ID, saved before any group can refer to it.
+func ensureMember(c *config) {
+	if c.Member == "" {
+		c.Member = newID()
+		writeConfig(*c)
+	}
 }
 
 // Android's foreground/pause lifecycle still owns a single controller.
@@ -64,15 +73,26 @@ func desktopHeadsets(c config) *headsetGroup {
 	g.cfg.Sync = c.Sync
 	g.cfg.Addresses = addresses
 	g.playback.backend = systemPlayback
-	g.cfg.Playback = c.Playback
-	if c.Mix.Mode == "" {
-		c.Mix.Mode = "broadcast"
+	g.cfg.Playback, g.playback.capture = c.Playback, c.Playback
+	g.cfg.Member, g.cfg.Broadcast = c.Member, c.Broadcast
+	ensureMember(&g.cfg)
+	legacy := c.Mix.Mode != ""
+	if legacy && c.Broadcast == nil {
+		g.cfg.Broadcast = legacyPlan(c, g.cfg.Member)
+	}
+	c.Mix.Mode, c.Mix.Target, c.Mix.Fallback = "", "", false
+	for addr, v := range c.Mix.Devices {
+		v.Include = false
+		c.Mix.Devices[addr] = v
 	}
 	if c.Mix.validate() != nil {
-		c.Mix = mixSettings{Mode: "private"}
+		c.Mix = mixSettings{}
 	}
 	g.cfg.Mix, g.playback.mix = c.Mix, c.Mix
 	g.playback.changed = make(chan struct{}, 1)
+	if legacy {
+		writeConfig(g.cfg)
+	}
 	for _, addr := range addresses {
 		g.controller(addr, true)
 	}
@@ -80,13 +100,6 @@ func desktopHeadsets(c config) *headsetGroup {
 	for addr := range g.cfg.Sources {
 		g.controller(addr, false)
 	}
-	for addr := range g.cfg.Mix.Devices {
-		g.controller(addr, false)
-	}
-	if g.cfg.Mix.Target != "" {
-		g.controller(g.cfg.Mix.Target, false)
-	}
-	g.route(c.Playback)
 	g.startSync()
 	return g
 }
@@ -138,7 +151,7 @@ func (g *headsetGroup) snapshotJSON() ([]byte, error) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	if g.byAddress == nil {
-		return g.current.snapshotWith(nil, nil, g.syncStatus())
+		return g.current.snapshotWith(nil, nil, g.syncStatus(), g.groupView())
 	}
 	others := make(map[string]json.RawMessage)
 	for addr, h := range g.byAddress {
@@ -151,7 +164,7 @@ func (g *headsetGroup) snapshotJSON() ([]byte, error) {
 		}
 		others[addr] = data
 	}
-	return g.current.snapshotWith(others, g.playback.snapshot(), g.syncStatus())
+	return g.current.snapshotWith(others, g.playback.snapshot(), g.syncStatus(), g.groupView())
 }
 
 func (g *headsetGroup) shutdown() {
@@ -206,8 +219,15 @@ func (g *headsetGroup) command(a cmdArgs) error {
 			return r.via.request(a)
 		}
 	}
+	if a.Action == "broadcast" {
+		if via, err := g.groupHost(); err != nil {
+			return err
+		} else if via != nil {
+			return via.request(a)
+		}
+	}
 	switch a.Action {
-	case "bluetooth_sync", "mix", "playback", "connect", "disconnect", "block_headset", "block_source", "auto_reconnect", "theme", "hands_free", "group_hands_free":
+	case "bluetooth_sync", "mix", "playback", "connect", "disconnect", "block_headset", "block_source", "auto_reconnect", "theme", "hands_free", "group_hands_free", "broadcast":
 		return g.change(a)
 	}
 	h, err := g.lookup(a.Address)
@@ -235,6 +255,8 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 	switch a.Action {
 	case "bluetooth_sync":
 		return g.configureSync(a)
+	case "broadcast":
+		return g.editGroupsLocked(a)
 	case "mix":
 		return g.setMix(a)
 	case "playback":
@@ -250,6 +272,8 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 		if err := h.connect(addr); err != nil {
 			return err
 		}
+		delete(g.groups.auto, addr)
+		delete(g.groups.declined, addr)
 		g.mu.Lock()
 		g.current = h
 		g.mu.Unlock()
@@ -266,6 +290,11 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 		h.disconnect()
 		if g.byAddress == nil {
 			return nil
+		}
+		// Respect Disconnect while a group would reopen the link, until the group stops.
+		delete(g.groups.auto, addr)
+		if g.groups.declined != nil {
+			g.groups.declined[addr] = true
 		}
 		g.forgetConnection(addr)
 	case "block_headset":
@@ -321,7 +350,7 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 	}
 	if g.byAddress == nil {
 		c := h.configSnapshot()
-		c.Sync = g.cfg.Sync
+		c.Sync, c.Member, c.Broadcast = g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast
 		g.cfg = c
 		return writeConfig(c)
 	}

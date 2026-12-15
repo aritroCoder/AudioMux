@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 type testMix struct {
@@ -83,7 +84,7 @@ func TestPlaybackFanOutAndRejoin(t *testing.T) {
 	s := playbackSession{backend: m, source: "virtual", sinks: map[string]*playbackSink{}}
 	defer s.close()
 	a, b := testPlayer(deskSony), testPlayer(deskBuds)
-	peers := []*Headset{a, b}
+	peers := targets(a, b)
 	st := s.reconcile(peers)
 	if len(st.Outputs) != 2 {
 		t.Fatal(st)
@@ -105,12 +106,12 @@ func TestPlaybackFanOutAndRejoin(t *testing.T) {
 		t.Fatal("did not reopen just the missing device")
 	}
 	a.lock = phone
-	b.enabled = false
+	m.outputs["buds"].failed = true
 	s.pump()
 	if !sony.closed || !m.outputs["buds"].closed || len(sony.samples) != 8 {
-		t.Fatal("kept writing after remote lock or disconnect")
+		t.Fatal("kept writing after remote lock or device loss")
 	}
-	s.reconcile(peers)
+	s.reconcile(targets(a))
 	if !m.input.closed {
 		t.Fatal("loopback ran without recipients")
 	}
@@ -131,11 +132,11 @@ func TestPlaybackDirectSourceNoFeedback(t *testing.T) {
 	s := playbackSession{backend: m, source: "sony", sinks: map[string]*playbackSink{}}
 	defer s.close()
 	a, b := testPlayer(deskSony), testPlayer(deskBuds)
-	s.reconcile([]*Headset{a})
+	s.reconcile(targets(a))
 	if m.input != nil {
 		t.Fatal("unnecessary capture")
 	}
-	st := s.reconcile([]*Headset{a, b})
+	st := s.reconcile(targets(a, b))
 	if st.Outputs[deskSony] != "Direct" || m.outputs["sony"] != nil || m.outputs["buds"] == nil {
 		t.Fatal("feedback path", st)
 	}
@@ -154,25 +155,56 @@ func TestPlaybackBoundedBacklog(t *testing.T) {
 	}
 }
 
-func TestPlaybackOptInAndStop(t *testing.T) {
+// Choosing a source never captures. Only an active group on this computer does.
+func TestPlaybackCaptureOnlyForActiveGroup(t *testing.T) {
 	desktopFakes(t)
 	g := desktopHeadsets(config{})
 	defer g.shutdown()
-	m := &testMix{}
-	g.playback.backend = m
 	if err := g.command(cmdArgs{Action: "playback", Source: "unlisted"}); err == nil {
 		t.Fatal("accepted arbitrary source")
 	}
 	if err := g.command(cmdArgs{Action: "playback", Source: "virtual"}); err != nil {
 		t.Fatal(err)
 	}
-	if loadConfig().Playback != "virtual" || g.playback.snapshot().Source != "virtual" {
-		t.Fatal("source not saved")
+	g.reconcileGroups()
+	if p := g.playback.snapshot(); loadConfig().Playback != "virtual" || p.Capture != "virtual" || p.Source != "" {
+		t.Fatal("source not saved, or captured without a group")
 	}
-	if err := g.command(cmdArgs{Action: "playback"}); err != nil {
+	self := g.groupView().Self
+	save := broadcastGroup{Name: "Desk", Source: self, Devices: []string{deskSony}}
+	if err := g.command(cmdArgs{Action: "broadcast", Op: "save", Group: &save}); err == nil {
+		t.Fatal("added a device no member reported")
+	}
+	listPaired = func() ([]pairedDevice, error) {
+		return []pairedDevice{{Address: deskSony, Name: "Speaker", Connected: new(true)}}, nil
+	}
+	t.Cleanup(func() { listPaired = func() ([]pairedDevice, error) { return nil, nil } })
+	g.groups.refreshed = time.Time{}
+	g.reconcileGroups()
+	if err := g.command(cmdArgs{Action: "broadcast", Op: "save", Group: &save}); err != nil {
 		t.Fatal(err)
 	}
-	if loadConfig().Playback != "" || g.playback.snapshot().Source != "" || m.input != nil {
-		t.Fatal("capture should remain idle")
+	id := loadConfig().Broadcast.Groups[0].ID
+	g.reconcileGroups()
+	if g.playback.snapshot().Source != "" {
+		t.Fatal("inactive group captured")
+	}
+	if err := g.command(cmdArgs{Action: "broadcast", Op: "activate", Code: id, On: true, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool {
+		g.reconcileGroups()
+		p := g.playback.snapshot()
+		return p.Source == "virtual" && p.Outputs[deskSony] == "Routed"
+	})
+	if err := g.command(cmdArgs{Action: "broadcast", Op: "activate", Code: id, On: false, Version: 1}); err == nil {
+		t.Fatal("accepted an edit based on an old version")
+	}
+	if err := g.command(cmdArgs{Action: "broadcast", Op: "activate", Code: id, On: false, Version: 2}); err != nil {
+		t.Fatal(err)
+	}
+	g.reconcileGroups()
+	if g.playback.snapshot().Source != "" {
+		t.Fatal("capture kept running after deactivation")
 	}
 }

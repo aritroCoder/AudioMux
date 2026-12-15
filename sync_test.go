@@ -99,7 +99,7 @@ func TestBluetoothSyncMultipleControllers(t *testing.T) {
 		json.Unmarshal(data, &v)
 		return v.Remote && v.Lock == phone && v.Local == laptop
 	})
-	if _, reason := client.owner.byAddress[deskSony].playbackTarget(); reason == "" {
+	if !client.owner.byAddress[deskSony].heldElsewhere() {
 		t.Fatal("ignored remote playback lock")
 	}
 	command(client, cmdArgs{Address: deskSony, Action: "lock"})

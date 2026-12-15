@@ -98,13 +98,13 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .item.live small { color:var(--green); }
   .item.live small::before { content:""; display:inline-block; width:7px; height:7px; background:var(--dot); border-radius:50%; margin-right:6px; vertical-align:1px; }
   .item.blocked small { color:var(--bad); }
-  .item.on .pick, #settingsBtn[aria-pressed="true"] { background:var(--paper); border-color:var(--rim); box-shadow:0 3px 9px #1d0b1409; }
+  .item.on .pick, .ctl .pill[aria-pressed="true"] { background:var(--paper); border-color:var(--rim); box-shadow:0 3px 9px #1d0b1409; }
   .rail .spacer { flex:1; }
   .rail .pill { background:none; border:0; }
-  .tests .pill, #settingsBtn { justify-content:flex-start; padding:10px 12px; width:100%; border-radius:12px; font-size:15px; gap:12px; height:42px; }
+  .tests .pill, .ctl .pill { justify-content:flex-start; padding:10px 12px; width:100%; border-radius:12px; font-size:15px; gap:12px; height:42px; }
   .rail .pill:hover, .pick:hover { background:var(--glass); }
   .tests .pill.live { background:var(--solid); }
-  .tests svg, #settingsBtn svg { width:20px; height:20px; }
+  .tests svg, .ctl .pill svg { width:20px; height:20px; }
   .ctl { border-top:1px solid var(--line); padding-top:10px; margin-top:6px; }
   .none, #testHint { margin:4px 10px; color:var(--muted); font-size:13px; }
   .level { height:7px; margin:4px 10px; border-radius:6px; background:var(--glass); overflow:hidden; }
@@ -277,7 +277,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     border-radius:10px; padding:0 10px; margin:0; max-width:100%; min-width:0;
   }
   .settings select:hover, .settings .pill:hover:not(:disabled) { border-color:var(--muted); }
-  .settings .pill, .settings .mixModes .chip { font-size:.87em; height:2.35em; border-radius:9px; border-color:var(--edge); color:var(--text); }
+  .settings .pill { font-size:.87em; height:2.35em; border-radius:9px; border-color:var(--edge); color:var(--text); }
   .settings .pill.solid, .settings .chip.on { background:var(--solid); border-color:transparent; color:white; }
   .settings input[type=text] { width:100%; height:2.6em; font: .88em var(--mono); }
   .settings .prefBody > :not([hidden]) ~ :not([hidden]) { margin-top:12px; }
@@ -285,7 +285,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .settings .prefBody > label { display:block; }
   .settings summary { font-weight:600; }
   .settings details { margin-top:16px; font-size:.94em; }
-  .settings #routeSource, .settings #soloTarget { display:block; margin:6px 0 10px; width:100%; }
+  .settings #routeSource { display:block; margin:6px 0 10px; width:100%; }
   #theme { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
   .settings #theme .chip { display:flex; flex-direction:column; gap:12px; height:auto; padding:12px; color:var(--text); font-size:.9em; }
   .settings #theme .chip.on { border-color:var(--solid); box-shadow:0 0 0 1px var(--solid); }
@@ -330,14 +330,11 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     .prefValue span { display:none; }
     .settings .pill { min-height:36px; }
   }
-  .mixModes { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
   #mixDevices { display:grid; }
   .mixDevice { min-width:0; }
-  .mixHead, .mixTrim label, .mixAllow { display:flex; align-items:center; gap:8px; }
-  .mixHead { justify-content:space-between; }
+  .mixHead, .mixTrim label { display:flex; align-items:center; gap:8px; }
   .mixHead strong { overflow-wrap:anywhere; font-weight:600; font-size:14px; }
   .mixHead small { color:var(--muted); font-size:12px; }
-  .mixAllow { font-size:13px; flex:none; }
   .mixTrim { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:10px 18px; margin-top:12px; }
   .mixTrim label { font-size:12px; color:var(--muted); }
   .mixTrim input.slider { min-width:40px; }
@@ -345,8 +342,6 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #routeWarning { color:var(--bad); }
   #routeApps > label { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); align-items:center; gap:10px; overflow-wrap:anywhere; margin-top:10px; }
   #routeApps select { width:100%; }
-  #soloFallback { accent-color:var(--solid); }
-  #mixModesHelp { margin-bottom:6px; }
   #routing .routeButtons { margin-bottom:6px; }
   .routeButtons { display:flex; flex-wrap:wrap; gap:7px; }
   #routeBanner { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 13px; background:var(--paper); border:1px solid var(--rim); border-radius:15px; margin-bottom:12px; font-size:13px; }
@@ -355,6 +350,82 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #routeSummary b { color:var(--green); }
   #routeSummary span { display:block; color:var(--muted); }
   #groupCall p { color:var(--muted); margin:6px 0 12px; }
+
+  /* Broadcast groups: sources, groups and audio devices drawn as a map */
+  #groupsView { display:flex; flex-direction:column; gap:12px; }
+  .mapBar, .mapFoot { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .mapBar h2 { margin-right:6px; }
+  .mapFind { display:flex; align-items:center; gap:8px; height:36px; padding:0 12px; border:1px solid var(--line); border-radius:11px; background:var(--paper); color:var(--muted); flex:0 1 260px; min-width:0; }
+  .mapFind:focus-within { border-color:var(--solid); color:var(--text); }
+  .mapFind input { border:0; background:none; outline:0; min-width:0; width:100%; height:100%; }
+  .mapFind input::placeholder { color:var(--muted); opacity:1; }
+  #mapProblem { flex:1 1 200px; color:var(--bad); }
+  .mapBar .spacer, .mapFoot .spacer { flex:1; }
+  .map { position:relative; height:max(360px, calc(100vh - 175px)); border-radius:20px; overflow:hidden; touch-action:none; cursor:grab; user-select:none;
+    background:var(--paper) radial-gradient(circle, var(--line) 1.1px, transparent 1.5px) 0 0/22px 22px; box-shadow:inset 0 0 0 1px var(--rim),0 3px 10px #19222204; }
+  .map.panning { cursor:grabbing; }
+  .mapStage { position:absolute; left:0; top:0; transform-origin:0 0; }
+  #mapLinks { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }
+  #mapLinks path { fill:none; stroke-width:2.2; }
+  #mapLinks .use, .legend .use { stroke:var(--dot); border-color:var(--dot); }
+  #mapLinks .idle, .legend .idle { stroke:var(--muted); border-color:var(--muted); opacity:.5; }
+  #mapLinks .gone, .legend .gone { stroke:var(--muted); border-color:var(--muted); stroke-dasharray:5 5; border-top-style:dashed; opacity:.75; }
+  #mapLinks .dim { opacity:.15; }
+  .colHead { position:absolute; font-size:12px; letter-spacing:1.4px; text-transform:uppercase; color:var(--muted); font-weight:650; white-space:nowrap; }
+  .node { position:absolute; display:flex; align-items:center; gap:11px; padding:0 14px 0 11px; border-radius:16px; background:var(--sand); border:1px solid var(--line); box-shadow:0 3px 10px #1d0b1410; cursor:default; transition:opacity .15s; }
+  .node .av { position:relative; display:grid; place-items:center; width:38px; height:38px; border-radius:12px; background:var(--low); color:var(--soft); flex:none; }
+  .node .av svg { width:20px; height:20px; }
+  .node .av .dot { position:absolute; right:-2px; bottom:-2px; box-shadow:0 0 0 2.5px var(--sand); }
+  .node .tx { flex:1; }
+  .node .tx b { font-size:14px; }
+  .node .tx small { font-size:12px; color:var(--muted); margin-top:3px; }
+  .node.src { border-radius:99px; }
+  .node.empty { border-style:dashed; background:none; box-shadow:none; color:var(--muted); justify-content:center; font-size:13px; }
+  .node.hit { border-color:var(--solid); box-shadow:0 0 0 3px var(--icon); }
+  .node.dim, .link.dim { opacity:.3; }
+  .node:has(.more[open]) { z-index:5; }
+  .node .more summary { width:28px; height:28px; }
+  .node .menu { top:100%; bottom:auto; width:230px; }
+  .tags { display:flex; gap:4px; margin-top:4px; overflow:hidden; }
+  .tags span, .tags button { font-size:11px; line-height:17px; padding:0 7px; border-radius:99px; background:var(--low); color:var(--soft); white-space:nowrap; }
+  .tags button { color:var(--solid); text-decoration:underline; }
+  .plus { position:absolute; right:-13px; top:50%; transform:translateY(-50%); width:26px; height:26px; border-radius:50%; background:var(--solid); color:var(--on-solid); display:grid; place-items:center; box-shadow:0 0 0 3px var(--paper); }
+  .plus:hover { filter:brightness(1.1); }
+  .link { position:absolute; display:flex; align-items:center; gap:7px; height:36px; padding:0 5px 0 12px; border-radius:99px; background:var(--paper); border:1.5px solid var(--muted); font-size:13px; font-weight:600; transition:opacity .15s; }
+  .link.use { border-color:var(--dot); }
+  .link.gone { border-style:dashed; }
+  .link .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+  .link .name:hover { color:var(--solid); }
+  .link small { color:var(--muted); font-weight:500; white-space:nowrap; }
+  .link svg { color:var(--muted); }
+  .legend { display:flex; gap:16px; font-size:12.5px; color:var(--muted); flex-wrap:wrap; }
+  .legend span { display:flex; align-items:center; gap:7px; }
+  .legend i { width:22px; border-top:2.2px solid; }
+  .zoom { display:flex; border:1px solid var(--line); border-radius:11px; overflow:hidden; background:var(--paper); }
+  .zoom button { width:36px; height:32px; display:grid; place-items:center; color:var(--soft); }
+  .zoom button:hover { background:var(--glass); color:var(--text); }
+  #groupEditor { width:min(540px,95vw); max-height:92vh; padding:24px; color:var(--text); background:var(--sand); border:1px solid var(--line); border-radius:18px; box-shadow:0 20px 80px #0005; }
+  #groupEditor::backdrop { background:#0007; -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
+  #groupForm { display:grid; gap:14px; }
+  #groupForm h3 { margin-bottom:2px; }
+  .field { display:grid; gap:6px; font-size:13px; font-weight:600; color:var(--soft); border:0; padding:0; margin:0; min-width:0; }
+  .field legend { padding:0; margin-bottom:6px; }
+  .field input, .field select { height:38px; border-radius:10px; border:1px solid var(--line); background:var(--paper); padding:0 10px; font-weight:500; width:100%; }
+  .field input:focus { border-color:var(--solid); outline:0; }
+  #groupDevices { display:grid; gap:2px; max-height:min(300px,38vh); overflow:auto; border:1px solid var(--line); border-radius:12px; background:var(--paper); padding:4px; }
+  #groupDevices label { display:flex; align-items:center; gap:10px; padding:8px; border-radius:9px; font-weight:550; color:var(--text); cursor:pointer; overflow-wrap:anywhere; }
+  #groupDevices label:hover { background:var(--low); }
+  #groupDevices label.taken { color:var(--muted); cursor:default; }
+  #groupDevices input { accent-color:var(--solid); width:16px; height:16px; flex:none; margin:0; }
+  #groupDevices small { display:block; color:var(--muted); font-size:12px; font-weight:400; }
+  #groupDevices p { padding:10px; color:var(--muted); font-size:13px; font-weight:400; }
+  #groupEditor .opt { margin:0; }
+  #groupEditor .routeButtons { margin-top:4px; }
+  #groupEditor .routeButtons .spacer { flex:1; }
+  @media(max-width:650px) {
+    .map { height:max(340px, calc(100vh - 230px)); }
+    .mapFind { flex-basis:100%; order:3; }
+  }
   #toast { position:fixed; z-index:10; bottom:24px; left:50%; transform:translate(-50%,12px); width:max-content; max-width:90%; border-radius:14px; background:var(--text); color:var(--paper); padding:12px 16px; font-size:14px; pointer-events:none; opacity:0; transition:opacity .2s, transform .2s; }
   #toast.show { transform:translate(-50%,0); opacity:1; }
   #toast.err { background:var(--bad); color:var(--paper); }
@@ -388,7 +459,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     .ctl, .tests { display:flex; margin:0; padding:0; border:0; grid-row:1; }
     .ctl { grid-column:4; }
     .tests { grid-column:3; }
-    .tests .pill, #settingsBtn, .rail .pill.icon { width:34px; height:36px; padding:0; justify-content:center; }
+    .tests .pill, .ctl .pill, .rail .pill.icon { width:34px; height:36px; padding:0; justify-content:center; }
     #paired { display:flex; grid-column:1/-1; overflow:auto; scroll-snap-type:x proximity; }
     .item { flex:1 0 calc(50% - 3px); max-width:230px; scroll-snap-align:start; }
     .pick { font-size:13px; padding:9px 7px; gap:6px; }
@@ -446,7 +517,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   @media(max-width:360px) {
     .rail { padding:8px; gap:2px; }
     .brand { font-size:18px; }
-    .tests .pill,#settingsBtn,.rail .pill.icon { width:30px; }
+    .tests .pill,.ctl .pill,.rail .pill.icon { width:30px; }
     .pick { font-size:12px; }
     .mode { font-size:11px; }
     .dev .corner { gap:2px; }
@@ -538,6 +609,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     <div class="level" id="micLevel" hidden aria-hidden="true"><i></i></div>
     <p class="help" id="testHint"></p>
     <div class="ctl">
+      <button class="pill" id="groupsBtn" hidden aria-controls="groupsView" aria-label="Broadcast groups" title="Broadcast groups" aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 19a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M8 12c4 0 4-7 8-7M8 12c4 0 4 7 8 7"/></svg><span class="label">Groups</span></button>
       <button class="pill" id="settingsBtn" aria-haspopup="dialog" aria-controls="settings" aria-label="Settings" title="Settings" aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3 10 1.8h4L15 4l2.1 1 2.5-.4 2 3.4L20 10v4l1.6 2-2 3.4-2.5-.4-2.1 1-1 2.2h-4L9 20l-2-1-2.6.4-2-3.4L4 14v-4L2.4 8l2-3.4L7 5l2-1z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></svg><span class="label">Settings</span></button>
     </div>
   </aside>
@@ -546,9 +618,30 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   <div class="banner" id="banner" role="alert"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg><span id="bannerText"></span><button class="pill" id="retryControl" hidden>Retry now</button></div>
 
   <aside id="routeBanner" hidden>
-    <button id="routeSummary" title="Playback settings"><b>Shared playback</b><span></span></button>
-    <button class="pill sm" data-stop-route>Stop sharing</button>
+    <button id="routeSummary" title="Show broadcast groups"><b>Broadcasting</b><span></span></button>
+    <button class="pill sm" data-stop-route>Stop</button>
   </aside>
+  <section id="groupsView" hidden aria-labelledby="groupsTitle">
+    <div class="mapBar">
+      <h2 id="groupsTitle">Broadcast groups</h2>
+      <label class="mapFind"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM15.5 15.5 21 21"/></svg><input type="search" id="mapFind" placeholder="Find a device" aria-label="Find a device or computer" autocomplete="off" spellcheck="false"></label>
+      <p class="help" id="mapProblem" role="status"></p>
+      <span class="spacer"></span>
+      <button class="pill solid" id="newGroup"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>New group</button>
+    </div>
+    <div class="map" id="map">
+      <div class="mapStage" id="mapStage"><svg id="mapLinks" aria-hidden="true"></svg><div id="mapNodes"></div></div>
+    </div>
+    <div class="mapFoot">
+      <div class="legend" aria-label="Legend"><span><i class="use"></i>In use</span><span><i class="idle"></i>Standby</span><span><i class="gone"></i>Offline</span></div>
+      <span class="spacer"></span>
+      <div class="zoom" role="group" aria-label="Zoom">
+        <button id="zoomOut" title="Zoom out" aria-label="Zoom out"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+        <button id="zoomIn" title="Zoom in" aria-label="Zoom in"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button>
+        <button id="zoomFit" title="Fit to view" aria-label="Fit to view"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      </div>
+    </div>
+  </section>
   <section id="groupCall" hidden aria-labelledby="groupCallTitle">
     <b id="groupCallTitle">Hands-free during Lock</b>
     <p id="groupCallNote" role="status"></p>
@@ -652,13 +745,30 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   </main>
 </div>
 <footer class="trayfoot">
-  <button class="pill sm solid" data-stop-route id="trayStop" hidden>Stop sharing</button>
+  <button class="pill sm solid" data-stop-route id="trayStop" hidden>Stop broadcast</button>
   <button class="pill sm" id="trayRelease" hidden></button>
   <button class="pill solid" id="trayMain" hidden></button>
   <span class="spacer"></span>
   <button class="pill icon" id="trayPower" title="Turn the headset off" aria-label="Turn the headset off"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>Turn off?</span></button>
   <button class="pill" id="trayQuit" title="Quit audiomux">Quit</button>
 </footer>
+
+<dialog id="groupEditor" aria-labelledby="editorTitle">
+  <form id="groupForm">
+    <h3 id="editorTitle">New group</h3>
+    <label class="field">Name<input type="text" id="groupName" maxlength="40" required placeholder="Living room" autocomplete="off"></label>
+    <label class="field">Plays from<select id="groupSource" required></select></label>
+    <fieldset class="field"><legend>Audio devices</legend><div id="groupDevices"></div></fieldset>
+    <label class="opt"><span>Active<small>Lock its devices to the source computer now.</small></span><input type="checkbox" class="switch" id="groupActive"></label>
+    <label class="opt"><span>Exclusive<small>Disconnect other phones and computers from lockable headsets while the group is active.</small></span><input type="checkbox" class="switch" id="groupExclusive"></label>
+    <div class="routeButtons">
+      <button type="button" class="pill danger" id="deleteGroup">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" class="pill" id="cancelGroup">Cancel</button>
+      <button class="pill solid" id="saveGroup">Save</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="settings" id="settings" aria-labelledby="settingsTitle">
   <aside class="prefRail">
@@ -721,15 +831,16 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
         <div class="prefCard" id="hfSetting" hidden>
           <div class="opt"><label class="lbl" for="hfEnabled">Hands-free during Lock<small id="hfNote"></small></label><input type="checkbox" class="switch" id="hfEnabled"></div>
         </div>
-        <section id="routing" data-terms="mix mixer volume delay backup" hidden aria-labelledby="routeTitle">
-          <h3 id="routeTitle">Shared playback</h3>
+        <section id="routing" data-terms="broadcast group capture share mix mixer volume delay" hidden aria-labelledby="routeTitle">
+          <h3 id="routeTitle">Broadcast audio</h3>
           <div class="prefCard prefBody">
             <p id="routeIntro"></p>
-            <label for="routeSource" class="lbl">Playback source</label>
+            <label for="routeSource" class="lbl">Capture source</label>
             <select id="routeSource"></select>
             <div class="routeButtons">
-              <button class="pill sm solid" id="startRoute">Start sharing</button>
-              <button class="pill sm" data-stop-route hidden>Stop sharing</button>
+              <button class="pill sm solid" id="startRoute">Save source</button>
+              <button class="pill sm" id="clearRoute" hidden>Clear</button>
+              <button class="pill sm" id="showGroups">Broadcast groups</button>
               <button class="pill sm" id="rescanRoute">Rescan</button>
               <button class="pill sm" id="openSound">Sound settings</button>
               <button class="pill sm" id="appMixer">App volume mixer ↗</button>
@@ -738,23 +849,10 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <p id="routeHint" role="status"></p>
             <p id="routeWarning" hidden></p>
           </div>
-          <h3>Routing mode</h3>
-          <div class="prefCard prefBody">
-            <div class="mixModes" role="group" aria-label="Routing mode">
-              <button class="chip" data-mix-mode="broadcast">Broadcast</button>
-              <button class="chip" data-mix-mode="private">Private</button>
-              <button class="chip" data-mix-mode="solo">Solo</button>
-            </div>
-            <p id="mixModesHelp"></p>
-            <div id="soloConfig" hidden>
-              <select id="soloTarget" aria-label="Preferred headset"></select>
-              <label><input type="checkbox" id="soloFallback"> Use an approved backup if unavailable</label>
-            </div>
-          </div>
-          <h3>Headset outputs</h3>
+          <h3>Device levels</h3>
           <div class="prefCard">
             <div id="mixDevices"></div>
-            <p id="mixEmpty" hidden>Connect a headset to adjust its volume and delay.</p>
+            <p id="mixEmpty" hidden>Add audio devices to this computer’s broadcast group to adjust their volume and delay.</p>
           </div>
           <details class="prefCard prefBody" id="appRouting" hidden><summary>Route individual apps</summary>
             <p>Start playback in an app, then choose audiomux to share its sound or a physical output for direct playback.</p>
@@ -762,7 +860,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <div id="routeApps"></div>
           </details>
           <details class="prefCard prefBody" id="windowsCable"><summary>Use one virtual output</summary>
-            <p>With a virtual cable installed, rename its stereo playback device to audiomux in Windows Sound. Select it here and in Windows. Keep the headset outputs enabled. Switch back to a headset in Windows before quitting or stopping sharing.</p>
+            <p>With a virtual cable installed, rename its stereo playback device to audiomux in Windows Sound. Select it here and in Windows. Keep the headset outputs enabled. Switch back to a headset in Windows before quitting or deactivating the group.</p>
             <button class="pill sm" id="cableHelp">VB-CABLE website ↗</button>
           </details>
         </section>
@@ -781,7 +879,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <p id="syncStatus" role="status"></p>
             <p id="syncHelp"></p>
             <p id="syncLock">To lock Sony playback to another computer, start audio there and choose Lock on its device card. Approve hands-free mode on that computer for this lock. On a Mac, this uses the headset microphone.</p>
-            <p id="syncTrust">Members share battery, sound settings, and source blocks. The device controlling a headset replaces the others’ blocks. Each device keeps its own audio. Share the code only with devices you trust.</p>
+            <p id="syncTrust">Members share battery, sound settings, source blocks, their device names and paired audio devices. The device controlling a headset replaces the others’ blocks. The group computer keeps the broadcast groups, and joining a group replaces this device’s own. Share the code only with devices you trust.</p>
             <input id="syncCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Bluetooth group code" placeholder="Enter group code" maxlength="48">
             <div class="routeButtons">
               <button class="pill sm solid" id="joinSync">Join group</button>
@@ -833,6 +931,8 @@ const ICONS = {
   lock: svg('<path d="M6 10h12q2 0 2 2v8q0 2-2 2H6q-2 0-2-2v-8q0-2 2-2z M7 10V7a5 5 0 0 1 10 0v3 M12 15v2"/>', 15),
   block: svg('<path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M5.5 5.5l13 13"/>', 15),
   more: svg('<path d="M4 12h.1M12 12h.1M20 12h.1"/>', 20),
+  speaker: svg('<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M15.5 14a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M12 6.5h.01"/>'),
+  plus: svg('<path d="M12 6v12M6 12h12"/>', 15),
 };
 const kindOf = (name) => /pad|tab/i.test(name) ? "tablet" : /phone|pixel|galaxy|\b[sa]\d{2}\b|sm-|android|oneplus|redmi|xiaomi|poco|moto|nothing/i.test(name) ? "phone" : "laptop";
 const same = (a, b) => !!a && !!b && a.toUpperCase() === b.toUpperCase();
@@ -947,7 +1047,7 @@ function renderRail() {
     const h = sessionFor(d.address), on = same(d.address, picked), live = h?.status === "connected";
     const sup = supported(d) || !!h?.kind;
     const sub = blockedHeadset(d.address) ? "Blocked" : h?.call_output?.approval && h.call_output.status === "active" ? "Hands-free"
-      : live ? (h.remote ? "Synced" : h.lock ? "Locked" : "Connected") + (h.battery ? " · " + h.battery.level + "%" : "")
+      : live ? (h.remote ? "Synced" : h.hold ? "In " + h.hold : h.lock ? "Locked" : "Connected") + (h.battery ? " · " + h.battery.level + "%" : "")
       : !sup ? "Not supported" : h?.status === "connecting" ? "Connecting…"
       : h?.enabled && h.auto_reconnect ? "Reconnecting…" : "Not connected";
     const name = esc(d.name || d.address);
@@ -1010,46 +1110,30 @@ async function loadOutputs() {
   renderPlayback();
 }
 
-const mixName = addr => paired.find(d => same(d.address,addr))?.name || sessionFor(addr)?.model || addr;
+const deviceName = addr => G()?.members.flatMap(m => m.devices || []).find(d => same(d.address, addr) && d.name !== d.address)?.name
+  || paired.find(d => same(d.address,addr))?.name || sessionFor(addr)?.model || addr;
+const myGroup = () => G()?.groups.find(g => g.source === G().self);
 let mixLayout = "";
 function renderMix(p) {
-  const m = p.mix || {mode:"broadcast"}, solo = m.mode === "solo";
-  const members = [...new Set([...sessions.values()].filter(h=>h.enabled || h.status==="connected").map(h=>h.address)
-    .concat(Object.keys(m.devices || {}),m.target || []).filter(Boolean))].sort();
-  const opts = members.map(a=>`<option value="${esc(a)}">${esc(mixName(a))} · ${esc(a.slice(-5))}</option>`).join("");
-  const target = $("#soloTarget");
-  if (target.dataset.opts !== opts) { target.dataset.opts = opts; target.innerHTML = opts; }
-  target.value = m.target || members.find(a=>same(a,picked)) || members[0] || "";
-  $("#soloConfig").hidden = !solo;
-  $("#soloFallback").checked = !!m.fallback;
-  $$(".mixModes button").forEach(b=>{
-    const on = b.dataset.mixMode === m.mode;
-    b.classList.toggle("on",on); b.setAttribute("aria-pressed",on);
-    b.disabled = !members.length && b.dataset.mixMode==="solo";
-  });
-  $("#mixModesHelp").textContent = solo ? "Play on one preferred headset. Backups are opt-in." :
-    m.mode==="private" ? "Only headsets you allow below receive a copy. New devices start off." :
-    "Every connected headset receives a copy, including new arrivals. Add delay to the headset you hear first.";
+  const m = p.mix || {}, mine = myGroup();
+  const members = [...new Set([...(mine?.devices || []), ...Object.keys(m.devices || {})])].sort();
   $("#mixEmpty").hidden = !!members.length;
-  const layout = JSON.stringify([opts,m.mode,m.fallback,m.target]);
+  const layout = JSON.stringify(members.map(a => [a, deviceName(a)]));
   if (mixLayout !== layout) {
     mixLayout = layout;
     $("#mixDevices").innerHTML = members.map(a=>{
-      const id = esc(a), name = esc(mixName(a));
+      const id = esc(a), name = esc(deviceName(a));
       const slider = (field,label,max,step)=>`<label>${label}<input type="range" class="slider" min="0" max="${max}" step="${step}" data-mix="${field}" aria-label="${name} ${label}"><output></output></label>`;
       return `<div class="mixDevice" data-output="${id}">
-        <div class="mixHead"><div><strong>${name}</strong><br><small></small></div>
-        <label class="mixAllow">${solo?"Backup":"Allow"}<input class="switch" type="checkbox" data-mix="include" aria-label="Allow ${name}"></label></div>
+        <div class="mixHead"><div><strong>${name}</strong><br><small></small></div></div>
         <div class="mixTrim">${slider("volume","Volume",100,1)}${slider("delay","Delay",500,5)}</div></div>`;
     }).join("");
   }
   $$(".mixDevice").forEach(row=>{
     const a=row.dataset.output, level=m.devices?.[a] || {volume:100,delay:0};
-    const status=p.outputs?.[a] || (sessionFor(a)?.status==="connected" ? "Connected" : "Offline");
+    const status = p.outputs?.[a] || (!mine?.devices.includes(a) ? "Not in this computer’s group" : mine.active ? "Waiting for the device" : "Group off");
     row.querySelector("small").textContent = a.slice(-5)+" · "+status;
-    row.querySelector(".mixAllow").hidden = status==="Direct" || !(m.mode==="private" || solo && m.fallback && a!==m.target);
     row.querySelector(".mixTrim").hidden = status==="Direct";
-    row.querySelector("input[type=checkbox]").checked = !!level.include;
     row.querySelectorAll("input[type=range]").forEach(el=>{
       if (el.dataset.editing || el.classList.contains("pending")) return;
       el.value=level[el.dataset.mix];
@@ -1071,26 +1155,26 @@ async function scanApps() {
 }
 
 function renderPlayback() {
-  const p = primary.playback, active = !!p?.source;
+  const p = primary.playback, active = !!p?.source, mine = myGroup();
+  const broadcasting = !!mine?.active;
   $("#routing").hidden = !p;
-  $("#routeBanner").hidden = !active || TRAY;
-  $("#trayStop").hidden = !active;
+  $("#routeBanner").hidden = !broadcasting || TRAY;
+  $("#trayStop").hidden = !broadcasting;
   if (!p || TRAY) return;
   const outputs = Object.entries(p.outputs || {});
   const count = outputs.filter(([,v]) => v === "Routed" || v === "Direct").length;
-  const issue = outputs.some(([,status]) => !["Direct","Routed","Standby","Excluded","Locked to another source"].includes(status));
-  const waiting = p.mix?.mode==="private" && !Object.values(p.mix.devices || {}).some(v=>v.include)
-    ? "Allow a headset to start listening" : "Waiting for available headsets";
-  const summary = p.error || (count ? count + (count === 1 ? " headset" : " headsets") + (issue ? " · Check settings" : "") : waiting);
-  $("#routeSummary b").textContent = ({private:"Private mix",solo:"Solo mix",broadcast:"Broadcast"})[p.mix?.mode] || "Shared playback";
+  const issue = outputs.some(([,status]) => !["Direct","Routed","Standby","Locked to another source"].includes(status));
+  const summary = p.error || (!p.capture ? "No capture source. Lockable headsets still play this computer’s audio."
+    : count ? count + (count === 1 ? " device" : " devices") + (issue ? " · Check settings" : "") : "Waiting for its audio devices");
+  $("#routeSummary b").textContent = mine ? "Broadcasting “" + mine.name + "”" : "Broadcasting";
   $("#routeSummary span").textContent = summary;
   if (!settingsOpen) return;
   if (!routeLoaded) loadOutputs();
   const linux=p.platform==="linux", mac=p.platform==="darwin", win=!linux&&!mac;
-  $("#routeIntro").textContent = (linux ? "Start sharing to create the audiomux virtual output. Choose it in your sound settings." :
+  $("#routeIntro").textContent = (linux ? "AudioMux creates the audiomux virtual output while this computer broadcasts. Choose it in your sound settings." :
     mac ? "Choose BlackHole 2ch as the Mac output. Allow audio input access for this virtual loopback. Physical microphones are excluded." :
     "Select the stereo output your apps play through. For per-app routing, choose that output for individual apps in Volume Mixer.") +
-    " Sharing includes calls and notifications on this output and resumes after restart.";
+    " This computer captures it only while its broadcast group is active, including calls and notifications on this output.";
   $("#appMixer").hidden = $("#windowsCable").hidden = !win;
   $("#appRouting").hidden = !linux || !active;
   if (!active) $("#appRouting").open = false;
@@ -1100,22 +1184,24 @@ function renderPlayback() {
   $("#routeWarning").hidden = !win;
   $("#routeWarning").textContent = "A physical source always plays directly. Use a virtual cable for private or solo listening. Volume and delay affect routed copies only.";
   renderMix(p);
-  const select = $("#routeSource");
+  const select = $("#routeSource"), saved = p.capture || "";
   const options = '<option value="">Choose a stereo output…</option>' +
-    (active && !routeDevices.some(d => d.id === p.source) ? '<option disabled value="' + esc(p.source) + '">Saved output unavailable</option>' : "") +
+    (saved && !routeDevices.some(d => d.id === saved) ? '<option disabled value="' + esc(saved) + '">Saved output unavailable</option>' : "") +
     routeDevices.map(d => '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>').join("");
-  if (select.dataset.options !== options || shownSource !== p.source) {
-    const keep = shownSource === p.source && routeDevices.some(d => d.id === select.value) ? select.value : p.source;
+  if (select.dataset.options !== options || shownSource !== saved) {
+    const keep = shownSource === saved && routeDevices.some(d => d.id === select.value) ? select.value : saved;
     select.innerHTML = select.dataset.options = options;
     select.value = keep || "";
-    shownSource = p.source;
+    shownSource = saved;
   }
-  if (!active && !select.value && !win && routeDevices.length === 1) select.value=routeDevices[0].id;
-  $("#startRoute").textContent = active ? p.error ? "Retry" : "Change source" : "Start sharing";
-  $("#startRoute").disabled = !select.value || select.value === p.source && !p.error;
-  $("#routing [data-stop-route]").hidden = !active;
-  $("#routeHint").textContent = routeError || (active ? summary : mac && !routeDevices.length ?
-    "No supported loopback found. Install BlackHole 2ch, then rescan." : "A delay of 0–500 ms can help align different headsets.");
+  if (!saved && !select.value && !win && routeDevices.length === 1) select.value=routeDevices[0].id;
+  $("#startRoute").textContent = active && p.error ? "Retry" : "Save source";
+  $("#startRoute").disabled = !select.value || select.value === saved && !(active && p.error);
+  $("#clearRoute").hidden = !saved;
+  $("#routeHint").textContent = routeError || (broadcasting ? summary : mac && !routeDevices.length ?
+    "No supported loopback found. Install BlackHole 2ch, then rescan."
+    : mine ? "Activate “" + mine.name + "” in Broadcast groups to start sharing. A delay of 0–500 ms can help align devices."
+    : "Create a broadcast group that plays from this computer to start sharing.");
 }
 
 let showGroupCode = false;
@@ -1146,6 +1232,238 @@ function renderSync() {
   $("#copySync").hidden = !showGroupCode;
   $("#endSync").hidden = !active;
   $("#endSync").textContent = host ? "End group" : "Leave group";
+}
+
+// ---- broadcast groups ----
+// One band per group: its source computer, the group's link, then its audio
+// devices. Computers and devices outside every group follow below.
+const G = () => primary.broadcast;
+const MAP = {src:24, srcW:236, pill:318, pillW:200, dev:576, devW:300, h:62, gap:14, top:42};
+const memberNames = new Map(); // keeps an offline source's name for this session
+const plain = ({id, name, source, devices, active, exclusive}) => ({id, name, source, devices, active, exclusive});
+const cap = s => s[0].toUpperCase() + s.slice(1);
+let view = "headset", mapHTML = "", mapQuery = "", mapSize = {w:0, h:0}, mapT = {s:1, x:0, y:0}, mapMoved = false, editing = null;
+
+function groupModel(v) {
+  for (const m of v.members) memberNames.set(m.id, m.name);
+  const members = new Map(v.members.map(m => [m.id, m])), devices = new Map(), owner = new Map();
+  const dev = a => devices.get(a) || devices.set(a, {address:a, name:"", kind:"", on:[], lock:"", route:{}}).get(a);
+  for (const m of v.members) for (const x of m.devices || []) {
+    const d = dev(x.address);
+    if (!d.name && x.name !== x.address) d.name = x.name;
+    d.kind ||= x.kind || "";
+    if (x.connected) d.on.push(m.id);
+    if (x.control) d.lock = x.lock || "";
+    if (x.route) d.route[m.id] = x.route;
+  }
+  for (const g of v.groups) for (const a of g.devices) { dev(a); owner.set(a, g); }
+  for (const d of devices.values()) d.name ||= d.address;
+  const nameOf = id => id === v.self ? "this computer" : members.get(id)?.name || memberNames.get(id) || "an offline computer";
+  return {members, devices, owner, nameOf};
+}
+
+// "use" plays the group's audio, "idle" is reachable but not playing it, "gone" is unreachable.
+function deviceState(d, g, M) {
+  const where = d.on.map(M.nameOf), on = where.length ? "On " + where.join(", ") : "Offline";
+  if (!g) return {line: where.length ? "idle" : "gone", text: on};
+  if (!g.active) return {line: where.length ? "idle" : "gone", text: "Group off · " + on};
+  const src = M.members.get(g.source), from = M.nameOf(g.source);
+  if (!g.online) return {line: "gone", text: cap(from) + " is offline"};
+  const route = d.route[g.source];
+  if (route === "Routed" || route === "Direct") return {line: "use", text: "Playing from " + from};
+  if (d.lock && src?.address && same(d.lock, src.address)) return {line: "use", text: "Locked to " + from};
+  if (d.on.includes(g.source)) return {line: "idle", text: route && route !== "Standby" ? route
+    : src?.capture ? "Connected · Waiting for audio" : "Connected · No capture source"};
+  if (where.length) return {line: "idle", text: on + (d.kind === "sony" ? " · Switching to " : " · Connect it to ") + from};
+  return {line: "gone", text: "Offline"};
+}
+
+function renderGroups() {
+  const v = G(), btn = $("#groupsBtn"), shown = !!v && view === "groups" && !TRAY;
+  btn.hidden = !v || TRAY;
+  btn.setAttribute("aria-pressed", shown);
+  $("#groupsView").hidden = !shown;
+  if (!shown) return;
+  for (const s of ["#controls", "#unsup", "#groupCall", "#routeBanner"]) $(s).hidden = true;
+  const M = groupModel(v), edit = v.editable, q = $("#mapFind").value.trim().toLowerCase();
+  $("#mapProblem").textContent = v.problem || "";
+  $("#newGroup").disabled = !edit;
+  const H = MAP.h, step = H + MAP.gap, nodes = [], paths = [];
+  let yL = MAP.top, yR = MAP.top, first = null;
+  const match = (x, y, ...words) => {
+    const ok = !!q && words.some(w => String(w || "").toLowerCase().includes(q));
+    if (ok && !first) first = {x, y};
+    return [ok, !q ? "" : ok ? " hit" : " dim"];
+  };
+  const box = (x, y, w, h = H) => `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+  const head = (x, y, text) => nodes.push(`<div class="colHead" style="left:${x + 4}px;top:${y}px">${text}</div>`);
+  const link = (x1, y1, x2, y2, line, dim) => paths.push(`<path class="${line}${dim ? " dim" : ""}" d="M${x1} ${y1}C${(x1 + x2) / 2} ${y1} ${(x1 + x2) / 2} ${y2} ${x2} ${y2}"/>`);
+
+  const source = (id, y, g) => {
+    const m = M.members.get(id), self = id === v.self, android = m?.platform === "android";
+    const name = m?.name || memberNames.get(id) || "Offline computer", key = esc(id);
+    const sub = !m ? (g?.active && g.release ? `Offline · Releasing in ${g.release} s` : "Offline")
+      : (self ? "This computer" : "Online") + (android ? " · Can’t broadcast" : "");
+    const fix = self && g?.active && !m.capture && primary.playback ? '<span class="tags"><button data-goto-playback data-key="cap">Choose a capture source</button></span>' : "";
+    const add = edit && m && !android && !g ? `<button class="plus" data-new="${key}" data-key="new:${key}" title="New group from ${esc(name)}" aria-label="New group from ${esc(name)}">${ICONS.plus}</button>` : "";
+    const [ok, cls] = match(MAP.src, y, name);
+    nodes.push(`<div class="node src${cls}" style="${box(MAP.src, y, MAP.srcW)}">
+      <span class="av">${ICONS[android ? "phone" : "laptop"]}<i class="dot${m ? " connected" : ""}"></i></span>
+      <span class="tx"><b title="${esc(name)}">${esc(name)}</b><small>${esc(sub)}</small>${fix}</span>${add}</div>`);
+    return ok;
+  };
+  const pill = (g, cy, line) => {
+    const name = esc(g.name), key = esc(g.id);
+    const sub = !g.active ? "Off" : g.online ? "" : g.release ? g.release + " s" : "Offline";
+    const [ok, cls] = match(MAP.pill, cy, g.name);
+    nodes.push(`<div class="link ${line}${cls}" style="left:${MAP.pill}px;top:${cy - 18}px;width:${MAP.pillW}px">
+      ${g.exclusive ? `<span title="Exclusive">${ICONS.lock}</span>` : ""}<button class="name" data-edit="${key}" data-key="edit:${key}" title="Edit ${name}">${name}</button>${sub ? `<small>${esc(sub)}</small>` : ""}
+      <input type="checkbox" class="switch" data-activate="${key}" data-key="act:${key}"${g.active ? " checked" : ""}${edit ? "" : " disabled"} aria-label="Activate ${name}"></div>`);
+    return ok;
+  };
+  const device = (d, y, g) => {
+    const st = deviceState(d, g, M), name = esc(d.name), addr = esc(d.address), items = [];
+    if (edit && g) items.push(`<button data-remove="${addr}" data-group="${esc(g.id)}">Remove from ${esc(g.name)}</button>`);
+    if (edit && !g) {
+      for (const o of v.groups) items.push(`<button data-add="${addr}" data-group="${esc(o.id)}">Add to ${esc(o.name)}</button>`);
+      items.push(`<button data-new-with="${addr}">New group with this device</button>`);
+    }
+    if (d.kind && paired.some(p => same(p.address, d.address))) items.push(`<button data-open="${addr}">Show controls</button>`);
+    const menu = items.length ? `<details class="more" data-key="more:${addr}"><summary aria-label="Options for ${name}">${ICONS.more}</summary><div class="menu"><code>${addr}</code>${items.join("")}</div></details>` : "";
+    const plus = edit && !g ? `<button class="plus" data-plus="${addr}" data-key="plus:${addr}" title="Add ${name} to a group" aria-label="Add ${name} to a group">${ICONS.plus}</button>` : "";
+    const tag = d.kind === "sony" ? "" : '<span class="tags"><span title="AudioMux plays to it, but can’t stop other devices from taking it over">Not lockable</span></span>';
+    const [ok, cls] = match(MAP.dev, y, d.name, d.address, ...d.on.map(M.nameOf));
+    nodes.push(`<div class="node${cls}" data-device="${addr}" style="${box(MAP.dev, y, MAP.devW)}">
+      <span class="av">${d.kind === "galaxy" ? ICONS.buds : d.kind === "sony" ? ICONS.headset : ICONS.speaker}<i class="dot${d.on.length ? " connected" : ""}"></i></span>
+      <span class="tx"><b title="${name} · ${addr}">${name}</b><small title="${esc(st.text)}">${esc(st.text)}</small>${tag}</span>${menu}${plus}</div>`);
+    return [st.line, ok];
+  };
+
+  head(MAP.src, 10, "Sources"); head(MAP.pill, 10, "Groups"); head(MAP.dev, 10, "Audio devices");
+  for (const g of v.groups) {
+    const top = Math.max(yL, yR), band = Math.max(g.devices.length, 1) * step - MAP.gap, cy = top + band / 2;
+    const srcLine = !g.active ? "idle" : g.online ? "use" : "gone";
+    const sHit = source(g.source, cy - H / 2, g), pHit = pill(g, cy, srcLine);
+    link(MAP.src + MAP.srcW, cy, MAP.pill, cy, srcLine, q && !sHit && !pHit);
+    if (!g.devices.length) nodes.push(`<button class="node empty" data-edit="${esc(g.id)}" data-key="empty:${esc(g.id)}" style="${box(MAP.dev, top, MAP.devW)}">Add audio devices</button>`);
+    g.devices.forEach((a, i) => {
+      const y = top + i * step, [line, dHit] = device(M.devices.get(a), y, g);
+      link(MAP.pill + MAP.pillW, cy, MAP.dev, y + H / 2, line, q && !pHit && !dHit);
+    });
+    yL = yR = top + band + 34;
+  }
+  const idle = v.members.filter(m => !v.groups.some(g => g.source === m.id));
+  const free = [...M.devices.values()].filter(d => !M.owner.has(d.address))
+    .sort((a, b) => b.on.length - a.on.length || a.name.localeCompare(b.name));
+  if (v.groups.length) {
+    if (idle.length) { head(MAP.src, yL, "Not broadcasting"); yL += 26; }
+    if (free.length) { head(MAP.dev, yR, "Not in a group"); yR += 26; }
+  } else if (edit) {
+    nodes.push(`<button class="node empty" data-new="" data-key="first" style="${box(MAP.pill, yL, MAP.pillW)}">Create a group</button>`);
+  }
+  for (const m of idle) { source(m.id, yL, null); yL += step; }
+  for (const d of free) { device(d, yR, null); yR += step; }
+  if (!M.devices.size) {
+    nodes.push(`<div class="node empty" style="${box(MAP.dev, yR, MAP.devW)}">Pair an audio device in Bluetooth settings</div>`);
+    yR += step;
+  }
+
+  const w = MAP.dev + MAP.devW + 24, h = Math.max(yL, yR), html = nodes.join(""), links = paths.join("");
+  if (html + links !== mapHTML) {
+    // Polling rebuilds the map. Keep keyboard focus and open menus.
+    const focus = document.activeElement?.closest?.("#mapNodes [data-key]")?.dataset.key;
+    const open = [...$$("#mapNodes .more[open]")].map(d => d.dataset.key);
+    const find = k => $(`#mapNodes [data-key="${CSS.escape(k)}"]`);
+    $("#mapNodes").innerHTML = html;
+    $("#mapLinks").innerHTML = links;
+    for (const k of open) if (find(k)) find(k).open = true;
+    const el = focus && find(focus);
+    (el?.matches("details") ? el.querySelector("summary") : el)?.focus();
+    mapHTML = html + links;
+  }
+  if (w !== mapSize.w || h !== mapSize.h) {
+    mapSize = {w, h};
+    Object.assign($("#mapStage").style, {width: w + "px", height: h + "px"});
+    $("#mapLinks").setAttribute("width", w);
+    $("#mapLinks").setAttribute("height", h);
+    if (!mapMoved) fitMap();
+  }
+  if (q !== mapQuery) {
+    mapQuery = q;
+    if (first) centerMap(first.x + 120, first.y + H / 2);
+  }
+}
+
+const applyMap = () => $("#mapStage").style.transform = `translate(${mapT.x}px,${mapT.y}px) scale(${mapT.s})`;
+function fitMap() {
+  const box = $("#map"), W = box.clientWidth, H = box.clientHeight;
+  if (!W || !mapSize.w) return;
+  const s = Math.max(.35, Math.min(1, (W - 32) / mapSize.w, (H - 24) / mapSize.h));
+  mapT = {s, x: Math.max(16, (W - mapSize.w * s) / 2), y: Math.max(12, (H - mapSize.h * s) / 2)};
+  mapMoved = false;
+  applyMap();
+}
+function zoomMap(f, cx, cy) {
+  const box = $("#map");
+  cx ??= box.clientWidth / 2; cy ??= box.clientHeight / 2;
+  const s = Math.min(2, Math.max(.3, mapT.s * f)), k = s / mapT.s;
+  mapT = {s, x: cx - (cx - mapT.x) * k, y: cy - (cy - mapT.y) * k};
+  mapMoved = true;
+  applyMap();
+}
+function centerMap(x, y) {
+  const box = $("#map");
+  mapT.x = box.clientWidth / 2 - x * mapT.s;
+  mapT.y = box.clientHeight / 2 - y * mapT.s;
+  mapMoved = true;
+  applyMap();
+}
+function showGroups(on = true) {
+  view = on ? "groups" : "headset";
+  render();
+  if (on) fitMap();
+}
+
+function openEditor(id, preset = {}) {
+  const v = G();
+  if (!v?.editable) return toast(v?.problem || "Broadcast groups can’t be edited right now", true);
+  const M = groupModel(v), g = v.groups.find(x => x.id === id);
+  const draft = g ? plain(g) : {id:"", name:"", source:"", devices:[], active:true, exclusive:false, ...preset};
+  editing = {id: draft.id, version: v.version};
+  $("#editorTitle").textContent = g ? "Edit group" : "New group";
+  $("#groupName").value = draft.name;
+  const taken = new Set(v.groups.filter(x => x.id !== draft.id).map(x => x.source));
+  const sources = v.members.filter(m => m.platform !== "android" && !taken.has(m.id));
+  draft.source ||= (sources.find(m => m.id === v.self) || sources[0])?.id || "";
+  let options = sources.map(m => `<option value="${esc(m.id)}">${esc(m.name)}${m.id === v.self ? " (this computer)" : ""}</option>`).join("");
+  if (draft.source && !sources.some(m => m.id === draft.source))
+    options = `<option value="${esc(draft.source)}">${esc(memberNames.get(draft.source) || "Offline computer")} (offline)</option>` + options;
+  $("#groupSource").innerHTML = options || '<option value="">No computer is free to broadcast</option>';
+  $("#groupSource").value = draft.source;
+  const list = [...M.devices.values()].sort((a, b) => b.on.length - a.on.length || a.name.localeCompare(b.name));
+  $("#groupDevices").innerHTML = list.map(d => {
+    const other = M.owner.get(d.address), busy = !!other && other.id !== draft.id;
+    const notes = [d.on.length ? "On " + d.on.map(M.nameOf).join(", ") : "Offline", d.kind !== "sony" && "Not lockable", busy && "In “" + other.name + "”"];
+    return `<label${busy ? ' class="taken"' : ""}><input type="checkbox" value="${esc(d.address)}"${draft.devices.includes(d.address) ? " checked" : ""}${busy ? " disabled" : ""}>
+      <span>${esc(d.name)}<small>${esc(notes.filter(Boolean).join(" · "))}</small></span></label>`;
+  }).join("") || "<p>No audio devices found. Pair one with a group member in Bluetooth settings.</p>";
+  $("#groupActive").checked = draft.active;
+  $("#groupExclusive").checked = draft.exclusive;
+  $("#deleteGroup").hidden = !g;
+  const dialog = $("#groupEditor");
+  dialog.append($("#toast"));
+  dialog.showModal();
+}
+async function saveGroup(group, version) {
+  const ok = await api("broadcast", {op:"save", group, version});
+  mapHTML = "";
+  render();
+  return ok;
+}
+async function activateGroup(id, on) {
+  await api("broadcast", {op:"activate", code:id, on, version:G()?.version});
+  mapHTML = ""; // a refused toggle must flip back
+  render();
 }
 
 function renderCalls() {
@@ -1182,6 +1500,11 @@ function renderCalls() {
     : c.error ? "Media only. " + c.error + ". Turn hands-free off and on in Settings to retry."
     : c.remote && c.status === "available" ? "Media locked. For hands-free mode, approve this lock in AudioMux on the playing computer."
     : "Media locked. Other devices stay connected. Calls can still interrupt. On Android, turn off Calls for this headset and leave Audio on.";
+  if (S.hold && same(picked, S.address) && !group) {
+    policy.hidden = false;
+    policy.classList.remove("warn");
+    policy.textContent = "Held by the broadcast group “" + S.hold + "”. Deactivate the group to change playback.";
+  }
 }
 
 function render() {
@@ -1296,7 +1619,7 @@ function render() {
   $("#connectedCount").textContent = devs ? used.length + " of 2 connected" : "";
   $("#slotCount").innerHTML = `${devs ? used.length : "–"}<small>of 2 slots in use</small>`;
   $("#slots").innerHTML = [0, 1].map((i) => used[i]
-    ? `<div class="slot used">${ICONS[same(used[i].mac, S.local) ? "laptop" : kindOf(used[i].name)]}<span>${esc(same(used[i].mac, S.local) ? "This computer" : used[i].name || "Unnamed device")}</span>${used[i].playing ? '<span class="eqbars" title="Playing"><i></i><i></i><i></i></span>' : ""}</div>`
+    ? `<div class="slot used">${ICONS[same(used[i].mac, S.local) ? "laptop" : kindOf(used[i].name)]}<span>${esc(same(used[i].mac, S.local) ? "This computer" + (used[i].name ? ` (${used[i].name})` : "") : used[i].name || "Unnamed device")}</span>${used[i].playing ? '<span class="eqbars" title="Playing"><i></i><i></i><i></i></span>' : ""}</div>`
     : '<div class="slot free"><span>Free slot</span></div>').join("");
 
   $("#trayName").textContent = S.model || cur?.name || "audiomux";
@@ -1305,9 +1628,9 @@ function render() {
     : S.error || (S.address ? "Not connected" : "Open audiomux to pick your headset");
   const here = on && devs?.find((d) => same(d.mac, S.local));
   const [label, act] = st === "disconnected" && S.address && !blockedHeadset(S.address) ? ["Connect", "connect"] : here?.connected && !here.playing && !blockedSource(here.mac) ? ["Play here", "play_here"] : [];
-  const lockedAway = !!S.lock && !same(S.lock, S.local);
-  Object.assign($("#trayMain"), {hidden: !label, textContent: label || "", disabled: act === "play_here" && lockedAway,
-    title: act === "play_here" && lockedAway ? "Playback is locked to another device" : ""}).dataset.act = act || "";
+  const lockedAway = act === "play_here" && (!!S.hold || !!S.lock && !same(S.lock, S.local));
+  Object.assign($("#trayMain"), {hidden: !label, textContent: label || "", disabled: lockedAway,
+    title: !lockedAway ? "" : S.hold ? "Held by the broadcast group “" + S.hold + "”" : "Playback is locked to another device"}).dataset.act = act || "";
   $("#trayPower").hidden = !!S.remote || !on || buds;
 
   $("#pairing").classList.toggle("show", on && !!S.pairing_mode);
@@ -1325,18 +1648,18 @@ function render() {
     : !devs ? '<li class="empty">Waiting for the headset…</li>'
     : !cards.length ? '<li class="empty">No devices reported yet.</li>'
     : cards.sort((a, b) => same(b.mac, S.local) - same(a.mac, S.local)).map((d) => {
-      const locked = on && d.connected && same(d.mac, S.lock);
-      const blocked = blockedSource(d.mac), canPlay = !blocked && (!S.lock || locked);
+      const locked = on && d.connected && same(d.mac, S.lock), held = !!S.hold;
+      const blocked = blockedSource(d.mac), canPlay = !blocked && !held && (!S.lock || locked);
       const mac = esc(d.mac), name = esc(d.name || "Unnamed device"), me = same(d.mac, S.local);
       const handsFree = locked && S.call_output?.status === "active";
-      const tag = !locked ? "" : handsFree ? "Hands-free" : !d.playing ? "Waiting for playback"
+      const tag = !locked ? "" : handsFree ? "Hands-free" : held ? "Held by “" + esc(S.hold) + "”" : !d.playing ? "Waiting for playback"
         : S.auto_switch === false ? "Media locked" : "Monitoring playback";
       const status = blocked ? (d.connected ? "Blocked · Still connected" : "Blocked")
         : d.playing ? '<span class="eqbars"><i></i><i></i><i></i></span>Playing'
         : d.connected ? "Connected" : "Not connected";
       const play = d.connected && !d.playing && canPlay;
       const playBtn = cls => `<button class="${cls}" data-act="play_here" data-mac="${mac}">Play here</button>`;
-      const title = me ? "This computer" : name;
+      const title = me ? "This computer" + (d.name ? ` (${name})` : "") : name;
       return `<li class="card${d.connected ? " on" : ""}${d.playing ? " play" : ""}">
         <div class="head"><span class="av">${ICONS[me ? "laptop" : kindOf(d.name)]}</span>
           <div class="tx"><div class="nm" title="${name} · ${mac}">${title}</div>
@@ -1344,7 +1667,8 @@ function render() {
         </div>
         <div class="acts">
           ${play ? playBtn("pill secondary") : ""}
-          ${locked ? `<button class="pill solid" data-act="lock" data-mac="" title="Unlock playback" aria-label="Unlock playback on ${title}">${ICONS.lock}Locked</button>`
+          ${locked && held ? `<button class="pill solid" data-groups title="Show broadcast groups">${ICONS.lock}Group</button>`
+            : locked ? `<button class="pill solid" data-act="lock" data-mac="" title="Unlock playback" aria-label="Unlock playback on ${title}">${ICONS.lock}Locked</button>`
             : d.playing && canPlay ? `<button class="pill" data-act="lock" data-mac="${mac}" title="Lock playback here and keep other devices connected">${ICONS.lock}Lock</button>` : ""}
           ${!d.connected && !blocked ? `<button class="pill solid" data-act="device" data-op="connect" data-mac="${mac}">Connect</button>` : ""}
           ${!locked && (!me || blocked) ? `<button class="pill" data-act="block_source" data-mac="${mac}" data-on="${!blocked}" aria-label="${blocked ? "Unblock" : "Block"} ${name}">${ICONS.block}${blocked ? "Unblock" : "Block"}</button>` : ""}
@@ -1359,6 +1683,7 @@ function render() {
       </li>`;
     }).join("");
   if (devHTMLNow !== devHTML) $("#devices").innerHTML = devHTML = devHTMLNow; // rebuilding every poll would drop a .pending button
+  renderGroups();
 
   if (S.notice && S.notice.id !== lastNotice) { if (lastNotice !== null) toast(S.notice.text); lastNotice = S.notice.id; }
   else if (!S.notice) lastNotice = 0;
@@ -1426,7 +1751,7 @@ $("#powerBtn").addEventListener("click", () => {
 });
 $("#paired").addEventListener("click", (e) => {
   const b = e.target.closest(".pick");
-  if (b) { picked = b.dataset.addr; render(); }
+  if (b) { picked = b.dataset.addr; view = "headset"; render(); }
 });
 
 // Settings keeps the live dashboard underneath the modal. Filtering never
@@ -1594,25 +1919,92 @@ $("#applyReset").addEventListener("click", async () => {
 $("#routeSource").addEventListener("change", renderPlayback);
 $("#rescanRoute").addEventListener("click", loadOutputs);
 $("#startRoute").addEventListener("click", () => api("playback", {source:$("#routeSource").value}));
-$$("[data-stop-route]").forEach(b => b.addEventListener("click", () => api("playback", {source:""})));
-function mixMode(mode,mac,backup=false) {
-  return api("mix",{op:"mode",mode,mac:mode==="solo"?mac:"",on:backup});
-}
-$$(".mixModes button").forEach(b=>b.addEventListener("click",()=>{
-  if (b.dataset.mixMode!==primary.playback.mix?.mode) mixMode(b.dataset.mixMode,$("#soloTarget").value);
+$("#clearRoute").addEventListener("click", () => api("playback", {source:""}));
+$("#showGroups").addEventListener("click", () => { prefs.close(); showGroups(); });
+$$("[data-stop-route]").forEach(b => b.addEventListener("click", () => {
+  const g = myGroup();
+  if (g?.active) activateGroup(g.id, false);
 }));
-$("#soloTarget").addEventListener("change",e=>mixMode("solo",e.target.value,$("#soloFallback").checked));
-$("#soloFallback").addEventListener("change",e=>mixMode("solo",$("#soloTarget").value,e.target.checked));
 $("#mixDevices").addEventListener("input",({target:el})=>{
   if (el.type==="range") {el.dataset.editing="1";showTrim(el);}
 });
 $("#mixDevices").addEventListener("change",async ({target:el})=>{
   const address=el.closest("[data-output]").dataset.output;
-  const op=el.dataset.mix;
-  await api("mix",{op,address,...(op==="include"?{on:el.checked}:{level:Number(el.value)})});
+  await api("mix",{op:el.dataset.mix,address,level:Number(el.value)});
   delete el.dataset.editing;
   if(primary.playback) renderMix(primary.playback);
 });
+
+$("#groupsBtn").addEventListener("click", () => showGroups(view !== "groups"));
+$("#newGroup").addEventListener("click", () => openEditor(""));
+$("#mapFind").addEventListener("input", renderGroups);
+$("#mapFind").addEventListener("keydown", e => {
+  if (e.key === "Escape" && e.target.value) { e.target.value = ""; renderGroups(); }
+});
+$("#zoomIn").addEventListener("click", () => zoomMap(1.2));
+$("#zoomOut").addEventListener("click", () => zoomMap(1 / 1.2));
+$("#zoomFit").addEventListener("click", fitMap);
+window.addEventListener("resize", () => { if (!mapMoved && view === "groups") fitMap(); });
+const map = $("#map");
+let pan = null;
+map.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || e.target.closest("button, input, summary, .menu, select")) return;
+  pan = {id: e.pointerId, x: e.clientX - mapT.x, y: e.clientY - mapT.y};
+  map.setPointerCapture(e.pointerId);
+  map.classList.add("panning");
+});
+map.addEventListener("pointermove", e => {
+  if (pan?.id !== e.pointerId) return;
+  mapT.x = e.clientX - pan.x;
+  mapT.y = e.clientY - pan.y;
+  mapMoved = true;
+  applyMap();
+});
+for (const type of ["pointerup", "pointercancel"]) map.addEventListener(type, e => {
+  if (pan?.id === e.pointerId) { pan = null; map.classList.remove("panning"); }
+});
+map.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = map.getBoundingClientRect();
+  if (e.ctrlKey || e.metaKey) return zoomMap(Math.exp(-e.deltaY / 300), e.clientX - r.left, e.clientY - r.top);
+  mapT.x -= e.deltaX;
+  mapT.y -= e.deltaY;
+  mapMoved = true;
+  applyMap();
+}, {passive: false});
+$("#mapNodes").addEventListener("click", e => {
+  const b = e.target.closest("button"), v = G();
+  if (!b || !v) return;
+  const d = b.dataset;
+  if (d.edit != null) openEditor(d.edit);
+  else if (d.new != null) openEditor("", d.new ? {source: d.new} : {});
+  else if (d.newWith) openEditor("", {devices: [d.newWith]});
+  else if (d.plus) {
+    const menu = b.closest(".node").querySelector(".more");
+    if (v.groups.length && menu) setTimeout(() => menu.open = true); // after the outside-click handler closes menus
+    else openEditor("", {devices: [d.plus]});
+  } else if (d.add || d.remove) {
+    const g = v.groups.find(x => x.id === d.group);
+    if (g) saveGroup({...plain(g), devices: d.add ? [...g.devices, d.add] : g.devices.filter(a => a !== d.remove)}, v.version);
+  } else if (d.open) { picked = d.open; showGroups(false); }
+  else if (d.gotoPlayback != null) openSettings("playback");
+});
+$("#mapNodes").addEventListener("change", e => {
+  const id = e.target.dataset.activate;
+  if (id) activateGroup(id, e.target.checked);
+});
+$("#groupForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const group = {id: editing.id, name: $("#groupName").value.trim(), source: $("#groupSource").value,
+    devices: [...$$("#groupDevices input:checked")].map(i => i.value), active: $("#groupActive").checked, exclusive: $("#groupExclusive").checked};
+  if (await saveGroup(group, editing.version)) $("#groupEditor").close();
+});
+$("#deleteGroup").addEventListener("click", async () => {
+  if (!confirm(`Delete “${$("#groupName").value}”? Its devices are released.`)) return;
+  if (await api("broadcast", {op:"delete", code:editing.id, version:editing.version})) $("#groupEditor").close();
+});
+$("#cancelGroup").addEventListener("click", () => $("#groupEditor").close());
+$("#groupEditor").addEventListener("close", () => document.body.append($("#toast")));
 $("#appRouting").addEventListener("toggle",e=>{if(e.currentTarget.open)scanApps();});
 $("#scanApps").addEventListener("click",scanApps);
 $("#routeApps").addEventListener("change",async ({target:el})=>{
@@ -1623,10 +2015,7 @@ $("#appMixer").addEventListener("click",()=>api("app_mixer"));
 $("#openSound").addEventListener("click",()=>api(primary.playback.platform==="darwin"?"audio_midi":"windows_sound"));
 $("#macLoopback").addEventListener("click",()=>api("mac_loopback"));
 $("#cableHelp").addEventListener("click", () => api("cable_help"));
-$("#routeSummary").addEventListener("click", () => {
-  openSettings("playback");
-  $("#routeSource").focus();
-});
+$("#routeSummary").addEventListener("click", () => showGroups());
 $("#boot").addEventListener("change", async (e) => { if (!await api("start_on_boot", {on: e.target.checked})) e.target.checked = !e.target.checked; });
 $("#theme").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) api("theme", {theme: b.dataset.theme}); });
 // ---- audio / mic tests: run on this computer's current output and input devices ----
@@ -1734,6 +2123,7 @@ document.addEventListener("keydown", e => {
   });
 });
 $("#devices").addEventListener("click", (e) => {
+  if (e.target.closest("[data-groups]")) return showGroups();
   const b = e.target.closest("button[data-act]");
   if (!b) return;
   if (b.dataset.op === "unpair" && !confirm(`Forget "${b.dataset.name}"? It will need to be paired again.`)) return;

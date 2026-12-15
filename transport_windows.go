@@ -237,7 +237,8 @@ func pairedDevices() ([]pairedDevice, error) {
 		name, _, _ = bytes.Cut(name, []byte{0})
 		sdp := cachedServices(root, key)
 		kind := controlKind(func(u [16]byte) bool { return bytes.Contains(sdp, append([]byte{0x1C}, u[:]...)) }) // UUID128 element
-		list = append(list, pairedDevice{colonMAC(key), string(name), nil, kind})
+		up := osLinkUp(colonMAC(key))
+		list = append(list, pairedDevice{colonMAC(key), string(name), &up, kind})
 	}
 	return list, nil
 }

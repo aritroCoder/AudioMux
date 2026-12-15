@@ -53,6 +53,11 @@ type syncFrame struct {
 	// to the selected client. Older peers omit Coordinated.
 	Coordinated bool              `json:"coordinated,omitempty"`
 	Turns       map[string]string `json:"turns,omitempty"`
+	// Broadcast groups. Clients report themselves. The host answers with
+	// every member and always includes its plan, even an empty one.
+	Member  *groupMember   `json:"member,omitempty"`
+	Members []groupMember  `json:"members,omitempty"`
+	Plan    *broadcastPlan `json:"plan,omitempty"`
 	// An empty inventory must invalidate all previously received state.
 	Inventory bool     `json:"inventory,omitempty"`
 	Command   *cmdArgs `json:"command,omitempty"`
@@ -77,6 +82,9 @@ type syncPeer struct {
 	turns       map[string]string
 	coordinated bool
 	received    bool
+	member      *groupMember
+	members     []groupMember
+	plan        *broadcastPlan
 }
 
 func (p *syncPeer) request(a cmdArgs) error {
@@ -159,10 +167,21 @@ func (p *syncPeer) receive(f syncFrame) bool {
 			}
 		}
 		s := p.group
+		// Each side accepts only what its role expects.
+		if s.host && (f.Members != nil || f.Plan != nil) || !s.host && f.Member != nil ||
+			f.Member != nil && !f.Member.valid() || len(f.Members) > maxMembers || f.Plan != nil && f.Plan.validate() != nil {
+			return false
+		}
+		for i := range f.Members {
+			if !f.Members[i].valid() {
+				return false
+			}
+		}
 		s.mu.Lock()
 		p.devices = f.Devices
 		p.locks, p.refreshed = f.Locks, time.Now()
 		p.turns, p.coordinated, p.received = f.Turns, f.Coordinated, true
+		p.member, p.members, p.plan = f.Member, f.Members, f.Plan
 		s.mu.Unlock()
 	}
 	return true
