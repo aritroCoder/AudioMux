@@ -196,6 +196,10 @@ func TestBluetoothSyncStandIn(t *testing.T) {
 
 	oldDial, oldListen, oldHost, oldAfter, oldEvery := dialGroup, listenGroup, hostAddress, failoverAfter, probeEvery
 	t.Cleanup(func() {
+		g.edit.Lock()
+		g.stopSync()
+		g.edit.Unlock()
+		syncRoutines.Wait()
 		dialGroup, listenGroup, hostAddress, failoverAfter, probeEvery = oldDial, oldListen, oldHost, oldAfter, oldEvery
 	})
 	failoverAfter, probeEvery = 0, 20*time.Millisecond

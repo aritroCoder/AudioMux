@@ -72,6 +72,7 @@ var (
 	// How long a desktop waits for every computer ranked above it before
 	// hosting, and how often a stand-in checks whether one of them is back.
 	failoverAfter, probeEvery = 30 * time.Second, 20 * time.Second
+	syncRoutines              sync.WaitGroup // lets tests restore these after every group has stopped
 )
 
 type groupFeed struct {
@@ -251,8 +252,8 @@ func (g *headsetGroup) launchSync(address, code string, host, standIn bool, host
 	g.mu.Lock()
 	g.syncing = s
 	g.mu.Unlock()
-	go s.run()
-	go s.connect()
+	syncRoutines.Go(s.run)
+	syncRoutines.Go(s.connect)
 }
 
 // Restart the group as a stand-in host, or as a member again, without
@@ -404,7 +405,7 @@ func (s *syncGroup) connect() {
 		}
 	}
 	if s.standIn {
-		go s.probe()
+		syncRoutines.Go(s.probe)
 	}
 	for s.ctx.Err() == nil {
 		var err error
