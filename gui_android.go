@@ -36,7 +36,7 @@ func AMStart(dir *C.char) *C.char {
 	cfg := loadConfig()
 	hs := configuredHeadset(cfg)
 	g := groupFor(hs)
-	g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast = cfg.Sync, cfg.Member, cfg.Broadcast
+	g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast, g.cfg.UpdateChannel = cfg.Sync, cfg.Member, cfg.Broadcast, cfg.UpdateChannel
 	ensureMember(&g.cfg)
 	g.startSync()
 	g.startGroups()

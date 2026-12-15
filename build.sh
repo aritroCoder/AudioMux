@@ -4,9 +4,12 @@
 #   macOS    audiomux-<version>-macos-<arch>.zip   (audiomux.app)
 #   Linux    audiomux_<version>_<arch>.deb
 # Needs Go 1.26+, go-winres, makensis, zip and dpkg-deb; rcodesign (optional) ad-hoc signs the Mac app.
+# RELEASE_TAG (e.g. v1.0.0-rc.1) is the version the app reports and compares with newer releases;
+# without it the app is a "dev" build that doesn't check for updates.
 set -e
 cd "$(dirname "$0")"
 VERSION=1.0.0
+APP_VERSION=${RELEASE_TAG#v}
 
 rm -rf dist rsrc_windows_*.syso && mkdir -p dist/stage
 trap 'rm -rf dist/stage rsrc_windows_*.syso' EXIT
@@ -14,7 +17,7 @@ go-winres simply --arch amd64,arm64 --icon assets/icon.png --manifest gui --prod
   --file-description audiomux --product-version "$VERSION" --file-version "$VERSION" --original-filename audiomux.exe
 
 build() { # os arch extra-ldflags output
-  CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w $3" -o "$4" .
+  CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION:-dev} $3" -o "$4" .
 }
 
 for arch in amd64 arm64; do

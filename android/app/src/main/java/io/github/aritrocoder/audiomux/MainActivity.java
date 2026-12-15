@@ -124,6 +124,14 @@ public final class MainActivity extends Activity {
                     chooseOutput();
                     return true;
                 }
+                if (request.isForMainFrame() && request.hasGesture() && target.toString().startsWith("https://github.com/aritroCoder/AudioMux/releases/tag/")) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, target));
+                    } catch (ActivityNotFoundException ignored) {
+                        // No browser is installed.
+                    }
+                    return true;
+                }
                 return !"http".equals(target.getScheme()) || !"127.0.0.1".equals(target.getHost()) || target.getPort() != address.getPort();
             }
             @Override public void onPageFinished(WebView view, String page) {

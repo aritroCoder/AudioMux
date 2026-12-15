@@ -344,8 +344,12 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #routeApps select { width:100%; }
   #routing .routeButtons { margin-bottom:6px; }
   .routeButtons { display:flex; flex-wrap:wrap; gap:7px; }
-  #routeBanner { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 13px; background:var(--paper); border:1px solid var(--rim); border-radius:15px; margin-bottom:12px; font-size:13px; }
-  #routeBanner .pill { flex:none; }
+  #routeBanner, #updateBanner { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 13px; background:var(--paper); border:1px solid var(--rim); border-radius:15px; margin-bottom:12px; font-size:13px; }
+  #routeBanner .pill, #updateBanner .pill { flex:none; }
+  #updateBanner p { flex:1; margin:0; overflow-wrap:anywhere; }
+  #updateNote { display:block; color:var(--muted); }
+  a.pill { text-decoration:none; }
+  .opt [data-update] { margin-left:auto; }
   #routeSummary { text-align:left; overflow-wrap:anywhere; }
   #routeSummary b { color:var(--green); }
   #routeSummary span { display:block; color:var(--muted); }
@@ -623,6 +627,11 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     <button id="routeSummary" title="Show broadcast groups"><b>Broadcasting</b><span></span></button>
     <button class="pill sm" data-stop-route>Stop</button>
   </aside>
+  <aside id="updateBanner" role="status" hidden>
+    <p><b>AudioMux <span id="updateVersion"></span> is available</b><span id="updateNote"></span></p>
+    <a class="pill sm solid" data-update>Download</a>
+    <button class="pill sm" id="dismissUpdate">Later</button>
+  </aside>
   <section id="groupsView" hidden aria-labelledby="groupsTitle">
     <div class="mapBar">
       <h2 id="groupsTitle">Broadcast groups</h2>
@@ -808,6 +817,11 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <div class="opt" data-terms="startup launch boot login tray">
               <label class="lbl" for="boot">Start at sign-in<small>Open AudioMux in the background when you sign in.</small></label>
               <input type="checkbox" class="switch" id="boot">
+            </div>
+            <div class="opt" data-terms="update upgrade version release download preview stable channel">
+              <label class="lbl" for="updateChannel">Updates<small id="updateStatus">Checking for updates…</small></label>
+              <a class="pill" data-update hidden>Download</a>
+              <select id="updateChannel"><option value="stable">Stable</option><option value="preview">Preview</option></select>
             </div>
           </div>
         </div>
@@ -2179,8 +2193,50 @@ $("#trayPower").addEventListener("click", (e) => { // two presses instead of con
   else api("power_off");
 });
 
+// ---- updates ----
+let update = {}, dismissedUpdate = "";
+async function loadUpdate() {
+  try {
+    const response = await fetch("/api/update");
+    if (!response.ok) return;
+    update = await response.json();
+  } catch { return; }
+  renderUpdate();
+}
+function renderUpdate() {
+  const {version, channel, latest, url, error} = update;
+  $("#updateChannel").value = channel || "stable";
+  $("#updateStatus").textContent = version === "dev" ? "Development build. Updates aren’t checked."
+    : latest ? `Version ${latest} is available. You have ${version}.`
+    : error || `AudioMux ${version} is up to date.`;
+  for (const a of $$("[data-update]")) {
+    a.href = url || "";
+    a.hidden = !latest;
+  }
+  $("#updateVersion").textContent = latest || "";
+  $("#updateNote").textContent = latest?.includes("-") ? "Preview release. You have " + version + "." : "You have " + version + ".";
+  $("#updateBanner").hidden = TRAY || !latest || latest === dismissedUpdate;
+}
+document.addEventListener("click", e => {
+  if (!e.target.closest("[data-update]") || !$("#androidOutput").hidden) return; // Android opens release links itself
+  e.preventDefault();
+  api("open_update");
+});
+$("#dismissUpdate").addEventListener("click", () => {
+  dismissedUpdate = update.latest;
+  renderUpdate();
+});
+$("#updateChannel").addEventListener("change", async e => {
+  if (await api("update_channel", {channel: e.target.value})) loadUpdate();
+  else renderUpdate();
+});
+
 poll().then(loadPaired);
 setInterval(poll, 1000);
+if (!TRAY) {
+  loadUpdate();
+  setInterval(loadUpdate, 30 * 60 * 1000); // the backend decides when to ask GitHub again
+}
 </script>
 </body>
 </html>

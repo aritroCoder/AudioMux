@@ -2,7 +2,8 @@
 # test those exact files on their own native runners (and macOS adds the .dmg, which needs hdiutil).
 # Every push and PR uploads the builds as workflow artifacts. A push to main also publishes whatever
 # passed as the "latest" GitHub Release; a v* tag publishes a versioned release instead (a prerelease
-# when the tag has a -suffix, e.g. v1.0.0-rc.1).
+# when the tag has a -suffix, e.g. v1.0.0-rc.1). Installed apps find new versioned releases through
+# GitHub's releases API: the stable channel sees releases, the preview channel prereleases too.
 # The Mac app is ad-hoc signed by rcodesign, not notarized; the Windows installer is unsigned.
 name: build
 
@@ -12,6 +13,9 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+
+env:
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}  # the app's version; untagged builds are "dev"
 
 jobs:
   linux:

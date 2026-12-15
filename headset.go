@@ -45,6 +45,7 @@ type cmdArgs struct {
 	Op      string `json:"op"`
 	MAC     string `json:"mac"`
 	Theme   string `json:"theme"`
+	Channel string `json:"channel"`
 	// Broadcast group edits name the plan version they were based on.
 	Group   *broadcastGroup `json:"group,omitempty"`
 	Version uint64          `json:"version,omitempty"`

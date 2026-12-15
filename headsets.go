@@ -74,7 +74,7 @@ func desktopHeadsets(c config) *headsetGroup {
 	g.cfg.Addresses = addresses
 	g.playback.backend = systemPlayback
 	g.cfg.Playback, g.playback.capture = c.Playback, c.Playback
-	g.cfg.Member, g.cfg.Broadcast = c.Member, c.Broadcast
+	g.cfg.Member, g.cfg.Broadcast, g.cfg.UpdateChannel = c.Member, c.Broadcast, c.UpdateChannel
 	ensureMember(&g.cfg)
 	legacy := c.Mix.Mode != ""
 	if legacy && c.Broadcast == nil {
@@ -228,7 +228,7 @@ func (g *headsetGroup) command(a cmdArgs) error {
 		}
 	}
 	switch a.Action {
-	case "bluetooth_sync", "mix", "playback", "connect", "disconnect", "block_headset", "block_source", "auto_reconnect", "theme", "hands_free", "group_hands_free", "broadcast":
+	case "bluetooth_sync", "mix", "playback", "connect", "disconnect", "block_headset", "block_source", "auto_reconnect", "theme", "hands_free", "group_hands_free", "broadcast", "update_channel":
 		return g.change(a)
 	}
 	h, err := g.lookup(a.Address)
@@ -335,6 +335,11 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 			}
 		}
 		g.cfg.Theme = a.Theme
+	case "update_channel":
+		if a.Channel != "stable" && a.Channel != "preview" {
+			return errors.New("unknown update channel")
+		}
+		g.cfg.UpdateChannel = a.Channel
 	case "hands_free":
 		for _, link := range g.all() {
 			if err := link.setHandsFree(a.On); err != nil {
@@ -351,7 +356,7 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 	}
 	if g.byAddress == nil {
 		c := h.configSnapshot()
-		c.Sync, c.Member, c.Broadcast = g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast
+		c.Sync, c.Member, c.Broadcast, c.UpdateChannel = g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast, g.cfg.UpdateChannel
 		g.cfg = c
 		return writeConfig(c)
 	}

@@ -85,6 +85,7 @@ type config struct {
 	Addresses     []string    `json:"addresses"`
 	AutoReconnect *bool       `json:"auto_reconnect"`
 	Theme         string      `json:"theme,omitempty"`
+	UpdateChannel string      `json:"update_channel,omitempty"`
 }
 
 // Android supplies its private files directory; desktop apps keep their existing location.
@@ -252,6 +253,9 @@ func (g *headsetGroup) handler() http.Handler {
 			writeJSON(w, 200, routes)
 		})
 	}
+	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, g.updateInfo())
+	})
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"start_on_boot": startOnBoot()})
 	})
@@ -296,6 +300,8 @@ func (g *headsetGroup) handler() http.Handler {
 				}
 			case "start_on_boot":
 				err = setStartOnBoot(a.On)
+			case "open_update":
+				err = g.openUpdate()
 			case "show", "hide", "quit":
 				select {
 				case uiActions <- a.Action:

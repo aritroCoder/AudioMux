@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
 ndk="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
 version=$(sed -n 's/^VERSION=//p' build.sh)
+tag=${RELEASE_TAG:-}
+app_version=${tag#v}
 mkdir -p android/app/src/main/jniLibs android/app/src/main/res/mipmap-hdpi dist
 cp assets/icon.png android/app/src/main/res/mipmap-hdpi/ic_launcher.png
 
@@ -16,7 +18,7 @@ for arch in arm64 amd64; do
     esac
     mkdir -p "android/app/src/main/jniLibs/$abi"
     CGO_ENABLED=1 GOOS=android GOARCH=$arch CC="$ndk/$target-clang" \
-        go build -buildmode=c-shared -trimpath -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' \
+        go build -buildmode=c-shared -trimpath -ldflags="-s -w -X main.version=${app_version:-dev} -extldflags=-Wl,-z,max-page-size=16384" \
         -o "android/app/src/main/jniLibs/$abi/libaudiomux.so" .
     rm "android/app/src/main/jniLibs/$abi/libaudiomux.h"
 done
