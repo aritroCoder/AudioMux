@@ -26,6 +26,16 @@ var version = "dev"
 
 var releasesAPI = "https://api.github.com/repos/aritroCoder/AudioMux/releases?per_page=50"
 
+const releasesPage = "https://github.com/aritroCoder/AudioMux/releases"
+
+// releaseNotesURL is this build's release page, or the list of releases for a dev build.
+func releaseNotesURL() string {
+	if _, _, ok := parseVersion(version); ok {
+		return releasesPage + "/tag/v" + version
+	}
+	return releasesPage
+}
+
 type updateInfo struct {
 	Version string `json:"version"`
 	Channel string `json:"channel"`          // "stable", or "preview" to include prereleases

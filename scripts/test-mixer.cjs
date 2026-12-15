@@ -31,7 +31,7 @@ function broadcastPlayback() {
 }
 const app = { id: "7:42:Music", name: "Music <app>", output: "speakers" };
 const groupCode = "AABBCCDDEEFF-ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-let startup = true, staleEdit = false;
+let startup = true, staleEdit = false, host = { platform: "windows", arch: "amd64" };
 const state = {
   call_output: { platform:"windows", enabled:false },
   bluetooth_sync: { can_host:true, count:0, common:0 },
@@ -47,7 +47,8 @@ async function respond(route) {
   if (path === "/icon.svg") return route.fulfill({ path: "assets/icon.svg" });
   if (path === "/api/paired") return route.fulfill({ json: paired });
   if (path === "/api/state") return route.fulfill({ json: state });
-  if (path === "/api/settings") return route.fulfill({ json: {start_on_boot:startup} });
+  if (path === "/api/settings") return route.fulfill({ json: {start_on_boot:startup, ...host} });
+  if (path === "/api/update") return route.fulfill({ json: {version:"1.2.0", channel:"stable"} });
   if (path === "/api/streams") return route.fulfill({ json: {
     apps: [app], outputs: [{ id: "speakers", name: "Speakers" }, { id: "audiomux", name: "AudioMux" }]
   } });
@@ -131,12 +132,20 @@ async function run() {
     await page.click("#settingsBtn");
     assert.equal(await page.textContent("#prefTitle"), "General");
     assert.equal(await page.locator("#quickTheme").count(), 0);
-    assert.deepEqual(await page.locator('[data-panel="general"] h3').allTextContents(), ["Application", "Connections"]);
+    assert.deepEqual(await page.locator('[data-panel="general"] h3').allTextContents(), ["Application", "Home", "Connections", "About"]);
+    await page.waitForFunction(() => document.querySelector("#aboutPlatform").textContent === "Windows · x64");
+    assert.equal(await page.textContent("#aboutVersion"), "Version 1.2.0");
+    assert.equal(await page.textContent("#updateStatus"), "AudioMux 1.2.0 is up to date.");
+    assert.equal(await page.isVisible("#checkUpdate"), true);
+    assert.equal(await page.isVisible("#releaseNotes"), true);
     assert.equal(await page.isVisible("#hfEnabled"), false);
     await page.keyboard.press("/");
     await page.keyboard.type("reconnect");
     assert.equal(await page.isVisible("#autoRe"), true);
     assert.equal(await page.isVisible("#boot"), false);
+    await page.fill("#prefSearch", "version");
+    assert.equal(await page.isVisible("#aboutVersion"), true);
+    assert.equal(await page.isVisible("#autoRe"), false);
     await page.fill("#prefSearch","nothing matches this");
     assert.equal(await page.isVisible("#noSettings"), true);
     await page.keyboard.press("Escape");
@@ -369,6 +378,7 @@ async function run() {
     // Simulate the Android WebView's onPageFinished adjustments.
     delete state.playback;
     delete state.call_output;
+    host = { platform: "android", arch: "arm64" };
     await page.setViewportSize({ width: 360, height: 780 });
     await page.goto("http://localhost/");
     await page.evaluate(() => {

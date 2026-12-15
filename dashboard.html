@@ -381,6 +381,8 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   a.pill { text-decoration:none; }
   .opt [data-update], #checkUpdate { margin-left:auto; flex:none; }
   #updateChannel { flex:none; }
+  #aboutApp img { flex:none; border-radius:10px; }
+  #aboutApp .lbl { margin-right:auto; }
   #routeSummary { text-align:left; overflow-wrap:anywhere; }
   #routeSummary b { color:var(--green); }
   #routeSummary span { display:block; color:var(--muted); }
@@ -862,12 +864,6 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
               <label class="lbl" for="boot">Start at sign-in<small>Open AudioMux in the background when you sign in.</small></label>
               <input type="checkbox" class="switch" id="boot">
             </div>
-            <div class="opt" data-terms="update upgrade version release download preview stable channel check">
-              <label class="lbl" for="updateChannel">Updates<small id="updateStatus">Checking for updates…</small></label>
-              <button class="pill" data-update hidden>Update</button>
-              <button class="pill" id="checkUpdate" type="button" hidden>Check now</button>
-              <select id="updateChannel"><option value="stable">Stable</option><option value="preview">Preview</option></select>
-            </div>
           </div>
         </div>
         <div class="prefGroup">
@@ -889,6 +885,30 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <button class="opt" data-goto="sync">
               <span class="lbl">Bluetooth sync<small>Sync AudioMux on your other devices.</small></span>
               <span class="prefValue"><span id="syncValue"></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+            </button>
+          </div>
+        </div>
+        <div class="prefGroup">
+          <h3>About</h3>
+          <div class="prefCard">
+            <div class="opt" id="aboutApp" data-terms="app application name version">
+              <img src="icon.svg" alt="" width="40" height="40">
+              <span class="lbl">AudioMux<small>A control app for the Sony WH-CH720N and Galaxy Buds.</small></span>
+              <span class="prefValue" id="aboutVersion"></span>
+            </div>
+            <div class="opt" data-terms="platform system os architecture device">
+              <span class="lbl">Platform</span>
+              <span class="prefValue" id="aboutPlatform"></span>
+            </div>
+            <div class="opt" data-terms="update upgrade version release download preview stable channel check">
+              <label class="lbl" for="updateChannel">Updates<small id="updateStatus">Checking for updates…</small></label>
+              <button class="pill" data-update hidden>Update</button>
+              <button class="pill" id="checkUpdate" type="button" hidden>Check for updates</button>
+              <select id="updateChannel"><option value="stable">Stable</option><option value="preview">Preview</option></select>
+            </div>
+            <button class="opt" id="releaseNotes" data-terms="changelog what's new github">
+              <span class="lbl">Release notes<small>See what changed in this version on GitHub.</small></span>
+              <span class="prefValue"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></span>
             </button>
           </div>
         </div>
@@ -1948,8 +1968,11 @@ async function openSettings(page = "general") {
   try {
     const response = await fetch("/api/settings");
     if (!response.ok) throw new Error();
-    boot.checked = !!(await response.json()).start_on_boot;
+    const {start_on_boot, platform, arch} = await response.json();
+    boot.checked = !!start_on_boot;
     boot.disabled = false;
+    const os = {windows: "Windows", darwin: "macOS", linux: "Linux", android: "Android"}[platform] || platform;
+    $("#aboutPlatform").textContent = os ? os + " · " + (arch === "amd64" ? "x64" : arch) : "";
   } catch { toast("Couldn’t read the sign-in preference.", true); }
 }
 
@@ -2306,6 +2329,7 @@ async function loadUpdate(check) {
 function renderUpdate() {
   const {version, channel, latest, error} = update;
   $("#updateChannel").value = channel || "stable";
+  $("#aboutVersion").textContent = version === "dev" ? "Development build" : version ? "Version " + version : "";
   $("#updateStatus").textContent = version === "dev" ? "Development build. Updates aren’t checked."
     : latest ? `Version ${latest} is available. You have ${version}.`
     : error || `AudioMux ${version} is up to date.`;
@@ -2335,6 +2359,8 @@ $("#checkUpdate").addEventListener("click", async e => {
   renderUpdate(); // restores the status if the check failed
   b.disabled = false;
 });
+$("#releaseNotes").hidden = !!window.AudioMuxAndroid; // the app's WebView doesn't open other sites
+$("#releaseNotes").addEventListener("click", () => api("release_notes"));
 $("#dismissUpdate").addEventListener("click", () => {
   dismissedUpdate = update.latest;
   renderUpdate();

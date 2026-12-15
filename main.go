@@ -267,7 +267,7 @@ func (g *headsetGroup) handler() http.Handler {
 		writeJSON(w, 200, g.updateInfo(r.URL.Query().Has("check")))
 	})
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]bool{"start_on_boot": startOnBoot()})
+		writeJSON(w, 200, map[string]any{"start_on_boot": startOnBoot(), "platform": runtime.GOOS, "arch": runtime.GOARCH})
 	})
 	mux.HandleFunc("POST /api/command", func(w http.ResponseWriter, r *http.Request) {
 		// A JSON content type forces a CORS preflight, which we never grant, so other sites
@@ -312,6 +312,8 @@ func (g *headsetGroup) handler() http.Handler {
 				err = setStartOnBoot(a.On)
 			case "install_update":
 				err = g.installUpdate()
+			case "release_notes":
+				openBrowser(releaseNotesURL())
 			case "show", "hide", "quit":
 				select {
 				case uiActions <- a.Action:
