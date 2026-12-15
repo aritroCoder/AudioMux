@@ -97,7 +97,7 @@ func runApp(url string, background bool) {
 	}
 	sw, _, _ := procGetMetrics.Call(0) // SM_CXSCREEN
 	sh, _, _ := procGetMetrics.Call(1) // SM_CYSCREEN
-	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), appName, "WebView2")
+	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), appID, "WebView2")
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
 		DataPath:  dataPath,
@@ -303,7 +303,7 @@ func startOnBoot() bool {
 		return false
 	}
 	defer k.Close()
-	_, _, err = k.GetStringValue(appName)
+	_, _, err = k.GetStringValue(appID)
 	return err == nil
 }
 
@@ -314,7 +314,7 @@ func setStartOnBoot(on bool) error {
 	}
 	defer k.Close()
 	if !on {
-		if err := k.DeleteValue(appName); err != nil && err != registry.ErrNotExist {
+		if err := k.DeleteValue(appID); err != nil && err != registry.ErrNotExist {
 			return err
 		}
 		return nil
@@ -323,7 +323,7 @@ func setStartOnBoot(on bool) error {
 	if err != nil {
 		return err
 	}
-	return k.SetStringValue(appName, `"`+exe+`" --background`)
+	return k.SetStringValue(appID, `"`+exe+`" --background`)
 }
 
 func alert(text string) {

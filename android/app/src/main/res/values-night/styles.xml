@@ -1,3 +1,9 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar" />
+    <!-- dashboard.html's Eclipse palette: bg and solid -->
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/solid</item>
+    </style>
+    <color name="bg">#121521</color>
+    <color name="solid">#BBA8FC</color>
 </resources>

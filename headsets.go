@@ -127,7 +127,7 @@ func (g *headsetGroup) lookup(addr string) (*Headset, error) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	if g.closed {
-		return nil, errors.New("audiomux is closing")
+		return nil, errors.New("AudioMux is closing")
 	}
 	if addr == "" || g.byAddress == nil {
 		return g.current, nil

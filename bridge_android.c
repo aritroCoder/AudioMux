@@ -36,6 +36,9 @@ Java_io_github_aritrocoder_audiomux_NativeBridge_pause(JNIEnv *env, jclass cls) 
 JNIEXPORT void JNICALL
 Java_io_github_aritrocoder_audiomux_NativeBridge_resume(JNIEnv *env, jclass cls) { AMResume(); }
 
+JNIEXPORT jboolean JNICALL
+Java_io_github_aritrocoder_audiomux_NativeBridge_busy(JNIEnv *env, jclass cls) { return AMBusy() ? JNI_TRUE : JNI_FALSE; }
+
 // Go's worker threads need their own JNIEnv. Detach only threads we attached,
 // and free every local reference even when Java throws (e.g. permission revoked).
 int am_call(int op, int id, const void *input, int input_len,

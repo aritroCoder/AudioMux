@@ -56,7 +56,7 @@ func (linuxPlayback) devices() ([]playbackDevice, error) {
 	if _, err := pulseSinks(); err != nil {
 		return nil, err
 	}
-	return []playbackDevice{{virtualSink, "audiomux · Virtual output"}}, nil
+	return []playbackDevice{{virtualSink, appName + " · Virtual output"}}, nil
 }
 
 func (linuxPlayback) output(address string) (string, error) {
@@ -86,10 +86,10 @@ func (linuxPlayback) init(capture bool) (func(), error) {
 	}
 	for _, s := range sinks {
 		if s.Name == virtualSink {
-			return nil, errors.New("an audiomux sink already exists in this audio session")
+			return nil, errors.New("an AudioMux sink already exists in this audio session")
 		}
 	}
-	out, err := pulseCommand("load-module", "module-null-sink", "sink_name="+virtualSink, "sink_properties=device.description=audiomux", "rate=48000", "channels=2")
+	out, err := pulseCommand("load-module", "module-null-sink", "sink_name="+virtualSink, "sink_properties=device.description="+appName, "rate=48000", "channels=2")
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func openPulse(name string, record bool) (*pulseStream, error) {
 	if p.loop == 0 {
 		return fail()
 	}
-	p.ctx = pa.contextNew(pa.loopAPI(p.loop), "audiomux")
+	p.ctx = pa.contextNew(pa.loopAPI(p.loop), appID)
 	if p.ctx == 0 || pa.connect(p.ctx, 0, 1, 0) < 0 || !p.wait(pa.contextState, p.ctx, 4) {
 		return fail()
 	}
@@ -324,7 +324,7 @@ func (linuxPlayback) apps() (appRoutes, error) {
 	}
 	for _, input := range inputs {
 		name, _ := input.Properties["application.name"].(string)
-		if name == "" || name == "audiomux" || outputs[input.Sink] == "" {
+		if name == "" || name == appID || outputs[input.Sink] == "" {
 			continue
 		}
 		id := fmt.Sprintf("%d:%v:%s", input.Index, input.Properties["application.process.id"], name)

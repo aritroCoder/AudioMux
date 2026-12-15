@@ -105,13 +105,13 @@ func gtkWindow(url string, background bool) error {
 		return err
 	}
 
-	setPrgname(appName)
+	setPrgname(appID) // the WM_CLASS that audiomux.desktop's StartupWMClass matches
 	if !initCheck(0, 0) {
 		return errors.New("no display")
 	}
 	win := windowNew(0) // GTK_WINDOW_TOPLEVEL
 	setTitle(win, appName)
-	setIconName(win, appName)
+	setIconName(win, appID)
 	setDefaultSize(win, 1180, 860)
 	view := webViewNew()
 	containerAdd(win, view)
@@ -248,7 +248,7 @@ func statusNotifier(click func(x, y int)) bool {
 		<method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
 		<method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
 	</interface></node>`, 0)
-	props := map[string]string{"Category": "Hardware", "Id": appName, "Title": appName, "Status": "Active", "IconName": "audio-headphones"}
+	props := map[string]string{"Category": "Hardware", "Id": appID, "Title": appName, "Status": "Active", "IconName": "audio-headphones"}
 	sniVTable = [11]uintptr{ // GDBusInterfaceVTable: method_call, get_property, set_property, padding
 		purego.NewCallback(func(_, _, _, _ uintptr, method *byte, params, invocation, _ uintptr) uintptr {
 			if m := unix.BytePtrToString(method); m != "Scroll" {
@@ -288,8 +288,8 @@ var instanceLock net.Listener // held for the life of the process
 // second launch connects to it, which brings the (possibly hidden) window back.
 func claimInstance() bool {
 	var err error
-	if instanceLock, err = net.Listen("unix", "@"+appName); err != nil {
-		if c, err := net.Dial("unix", "@"+appName); err == nil {
+	if instanceLock, err = net.Listen("unix", "@"+appID); err != nil {
+		if c, err := net.Dial("unix", "@"+appID); err == nil {
 			c.Close()
 		}
 		fmt.Println(appName + " is already running.")
@@ -316,7 +316,7 @@ func alert(text string) { fmt.Println(text) }
 // Starting at sign-in is an XDG autostart entry, which every desktop environment reads.
 func autostartPath() string {
 	dir, _ := os.UserConfigDir() // $XDG_CONFIG_HOME or ~/.config
-	return filepath.Join(dir, "autostart", appName+".desktop")
+	return filepath.Join(dir, "autostart", appID+".desktop")
 }
 
 func startOnBoot() bool {
@@ -341,5 +341,5 @@ func setStartOnBoot(on bool) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(p, []byte("[Desktop Entry]\nType=Application\nName="+appName+"\nExec=\""+exe+"\" --background\nIcon="+appName+"\nX-GNOME-Autostart-enabled=true\n"), 0o644)
+	return os.WriteFile(p, []byte("[Desktop Entry]\nType=Application\nName="+appName+"\nExec=\""+exe+"\" --background\nIcon="+appID+"\nX-GNOME-Autostart-enabled=true\n"), 0o644)
 }

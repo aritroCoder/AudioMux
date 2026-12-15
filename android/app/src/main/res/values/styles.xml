@@ -1,3 +1,9 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <!-- dashboard.html's Dune palette: bg and solid -->
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">@color/solid</item>
+    </style>
+    <color name="bg">#D9CFC2</color>
+    <color name="solid">#984527</color>
 </resources>

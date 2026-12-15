@@ -44,14 +44,15 @@ async function respond(route) {
   const path = new URL(req.url()).pathname;
   if (path === "/") return route.fulfill({ path: "dashboard.html" });
   if (path === "/models.js") return route.fulfill({ path: "models.js" });
+  if (path === "/icon.svg") return route.fulfill({ path: "assets/icon.svg" });
   if (path === "/api/paired") return route.fulfill({ json: paired });
   if (path === "/api/state") return route.fulfill({ json: state });
   if (path === "/api/settings") return route.fulfill({ json: {start_on_boot:startup} });
   if (path === "/api/streams") return route.fulfill({ json: {
-    apps: [app], outputs: [{ id: "speakers", name: "Speakers" }, { id: "audiomux", name: "audiomux" }]
+    apps: [app], outputs: [{ id: "speakers", name: "Speakers" }, { id: "audiomux", name: "AudioMux" }]
   } });
   if (path === "/api/playback") return route.fulfill({ json: playback.platform === "darwin" ? [] :
-    playback.platform === "linux" ? [{ id: "audiomux", name: "audiomux" }] : [
+    playback.platform === "linux" ? [{ id: "audiomux", name: "AudioMux · Virtual output" }] : [
     { id: "virtual", name: "Cable <audio>" }, { id: "physical", name: "Sony" }
   ] });
   if (path === "/api/command") {
@@ -220,9 +221,36 @@ async function run() {
     await page.waitForSelector("#groupsView");
     assert.equal(await page.isVisible("#controls"), false);
     assert.equal(await page.locator("#mapNodes u").count(), 0);
+    // Pinching zooms around the fingers' midpoint; lifting one finger carries on panning.
+    const mapBox = await page.locator("#map").boundingBox(), cdp = await page.context().newCDPSession(page);
+    const touch = (type, ...points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y, id], i) => ({ x: mapBox.x + x, y: mapBox.y + y, id: id ?? i })) });
+    const mapView = () => page.evaluate(() => ({ ...mapT })), mid = mapBox.width / 2, low = mapBox.height - 20;
+    const fitted = await mapView();
+    await touch("touchStart", [mid - 40, low], [mid + 40, low]);
+    await touch("touchMove", [mid - 80, low], [mid + 80, low]);
+    const pinched = await mapView();
+    assert.ok(Math.abs(pinched.s / fitted.s - 2) < 1e-6, "pinch zoom " + JSON.stringify([fitted, pinched]));
+    assert.ok(Math.abs((mid - pinched.x) / pinched.s - (mid - fitted.x) / fitted.s) < 1e-6, "pinch keeps its midpoint");
+    await touch("touchEnd", [mid + 80, low, 1]);
+    await touch("touchMove", [mid - 50, low]);
+    await touch("touchEnd", [mid - 50, low]);
+    const panned = await mapView();
+    assert.equal(panned.s, pinched.s);
+    assert.equal(panned.x, pinched.x + 30);
+    assert.equal(await page.locator("#map.panning").count(), 0);
+    await page.click("#zoomFit");
     for (const name of ["PC", "Studio Mac", "WH-CH720N", "Buds Core", "Speaker <u>x</u>"])
       assert.equal(await page.locator("#mapNodes .node b", { hasText: name }).count(), 1, name);
     assert.equal(await page.locator('[data-device="' + speaker + '"] .tags').textContent(), "Not lockable");
+    await page.click('#mapNodes .plus[data-new="' + self + '"]');
+    // Android's Back closes the editor, then the groups view, then has nothing left to close.
+    await page.evaluate(() => backStep()());
+    assert.equal(await page.isVisible("#groupEditor"), false);
+    assert.equal(await page.isVisible("#groupsView"), true);
+    await page.evaluate(() => backStep()());
+    assert.equal(await page.isVisible("#groupsView"), false);
+    assert.equal(await page.evaluate(() => backStep()), undefined);
+    await page.click("#groupsBtn");
     await page.click('#mapNodes .plus[data-new="' + self + '"]');
     assert.equal(await page.inputValue("#groupSource"), self);
     assert.match(await page.textContent("#groupSourceNote"), /Audio source for groups.*this computer/);
@@ -347,18 +375,36 @@ async function run() {
       document.querySelector("#androidOutput").hidden = false;
       document.querySelector("#boot").closest(".opt").hidden = true;
     });
-    await page.click("#settingsBtn");
+    // Phones switch sections from the bottom tab bar, which stays usable while Settings is open.
+    const tab = name => '.tabbar [data-tab="' + name + '"]', current = name => page.getAttribute(tab(name), "aria-current");
+    assert.equal(await page.isVisible("#settingsBtn"), false);
+    assert.equal(await current("home"), "page");
+    await page.click(tab("groups"));
+    assert.equal(await page.isVisible("#groupsView"), true);
+    assert.equal(await current("groups"), "page");
+    await page.click(tab("settings"));
+    assert.equal(await current("settings"), "page");
+    assert.equal(await page.evaluate(() => document.querySelector("#settings").matches(":modal")), false);
     assert.equal(await page.isVisible("#boot"), false);
     assert.equal(await page.isVisible("#hfEnabled"), false);
     assert.equal(await page.locator("#mobileOutputLabel").count(), 0);
-    await page.selectOption("#prefSelect", "playback");
+    // Settings pages are tabs that scroll sideways.
+    assert.ok(await page.evaluate(() => { const n = document.querySelector("#prefNav"); return n.scrollWidth > n.clientWidth; }), "settings tabs scroll sideways");
+    await page.click('#prefNav [data-page="playback"]');
+    assert.equal(await page.getAttribute('#prefNav [data-page="playback"]', "aria-current"), "page");
     assert.equal(await page.isVisible("#androidOutput"), true);
     assert.equal(await page.isVisible("#routeSource"), false);
     await page.fill("#prefSearch", "Windows");
     assert.equal(await page.isVisible("#noSettings"), true);
-    await page.selectOption("#prefSelect", "sync");
+    assert.equal(await page.locator("#prefNav [aria-current]").count(), 0);
+    await page.click('#prefNav [data-page="sync"]');
     assert.equal(await page.isVisible("#joinSync"), true);
     assert.equal(await page.isVisible("#hostSync"), false);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
+    await page.click(tab("home"));
+    assert.equal(await page.isVisible("#settings"), false);
+    assert.equal(await page.isVisible("#groupsView"), false);
+    assert.equal(await current("home"), "page");
     assert.deepEqual(errors, []);
     console.log("Settings navigation, search, restore, sync, playback, tray and Android layout passed");
   } finally {

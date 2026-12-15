@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>audiomux</string>
-  <key>CFBundleDisplayName</key><string>audiomux</string>
+  <key>CFBundleName</key><string>AudioMux</string>
+  <key>CFBundleDisplayName</key><string>AudioMux</string>
   <key>CFBundleIdentifier</key><string>dev.audiomux.app</string>
   <key>CFBundleExecutable</key><string>audiomux</string>
   <key>CFBundleIconFile</key><string>icon</string>
@@ -13,8 +13,8 @@
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>audiomux uses audio input for the virtual playback loopback, Test mic and hands-free locks. Shared playback forwards the chosen virtual input to your headphones. Audio stays local.</string>
-  <key>NSBluetoothAlwaysUsageDescription</key><string>audiomux talks to your headphones over Bluetooth to show their battery and change their settings.</string>
+  <key>NSMicrophoneUsageDescription</key><string>AudioMux uses audio input for the virtual playback loopback, Test mic and hands-free locks. Shared playback forwards the chosen virtual input to your headphones. Audio stays local.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>AudioMux talks to your headphones over Bluetooth to show their battery and change their settings.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict>
 </plist>

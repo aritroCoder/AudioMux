@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=audiomux
-Comment=Battery, noise cancelling, equalizer and devices for Sony WH-CH720N headphones
+Name=AudioMux
+Comment=Battery, noise cancelling, equalizer and devices for Sony WH-CH720N headphones and Galaxy Buds
 Exec=audiomux
 Icon=audiomux
 Categories=AudioVideo;Audio;Settings;
-Keywords=sony;headphones;headset;bluetooth;wh-ch720n;
+Keywords=sony;headphones;headset;bluetooth;wh-ch720n;galaxy;buds;samsung;
 StartupWMClass=audiomux

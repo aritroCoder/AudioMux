@@ -4,12 +4,13 @@
 Unicode true
 !include "MUI2.nsh"
 
-!define APP "audiomux"
+!define APP "AudioMux"
+!define ID "audiomux" ; folders and the Run value; the app's appID, kept so upgrades land on existing installs
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Audiomux"
 
 Name "${APP}"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\${APP}"
+InstallDir "$LOCALAPPDATA\Programs\${ID}"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 BrandingText "${APP} ${VERSION}"
@@ -23,8 +24,8 @@ VIAddVersionKey "LegalCopyright" "MIT"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${APP}, a control app for Sony WH-CH720N headphones: battery, noise cancelling, equalizer, and the devices connected to them.$\r$\n$\r$\nPair the headphones in Windows Bluetooth settings first.$\r$\n$\r$\nClick Install to continue."
-!define MUI_FINISHPAGE_RUN "$INSTDIR\audiomux.exe"
+!define MUI_WELCOMEPAGE_TEXT "This installs ${APP}, a control app for Sony WH-CH720N headphones and Galaxy Buds: battery, noise cancelling, equalizer, and the devices connected to them.$\r$\n$\r$\nPair your headphones in Windows Bluetooth settings first.$\r$\n$\r$\nClick Install to continue."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${ID}.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open ${APP}"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
@@ -34,17 +35,19 @@ VIAddVersionKey "LegalCopyright" "MIT"
 !insertmacro MUI_LANGUAGE "English"
 
 Section
-  nsExec::Exec 'taskkill /IM audiomux.exe /F' ; an open copy would lock the file
+  nsExec::Exec 'taskkill /IM ${ID}.exe /F' ; an open copy would lock the file
   nsExec::Exec 'taskkill /IM SonyHeadset.exe /F' ; the pre-rename app
   SetOutPath "$INSTDIR"
-  File "/oname=audiomux.exe" "${EXE}"
+  File "/oname=${ID}.exe" "${EXE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\audiomux.exe"
-  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\audiomux.exe"
+  Delete "$SMPROGRAMS\${APP}.lnk" ; overwriting would keep an older install's lowercase name
+  Delete "$DESKTOP\${APP}.lnk"
+  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\${ID}.exe"
+  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\${ID}.exe"
   WriteRegStr HKCU "${UNINST}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\audiomux.exe"
-  WriteRegStr HKCU "${UNINST}" "Publisher" "audiomux"
+  WriteRegStr HKCU "${UNINST}" "DisplayIcon" "$INSTDIR\${ID}.exe"
+  WriteRegStr HKCU "${UNINST}" "Publisher" "${APP}"
   WriteRegStr HKCU "${UNINST}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST}" "NoModify" 1
@@ -52,13 +55,13 @@ Section
 SectionEnd
 
 Section "Uninstall"
-  nsExec::Exec 'taskkill /IM audiomux.exe /F'
-  Delete "$INSTDIR\audiomux.exe"
+  nsExec::Exec 'taskkill /IM ${ID}.exe /F'
+  Delete "$INSTDIR\${ID}.exe"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}.lnk"
   Delete "$DESKTOP\${APP}.lnk"
-  RMDir /r "$LOCALAPPDATA\${APP}" ; WebView2 cache
+  RMDir /r "$LOCALAPPDATA\${ID}" ; WebView2 cache
   DeleteRegKey HKCU "${UNINST}"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP}" ; Settings > Start when the computer starts
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${ID}" ; Settings > Start when the computer starts
 SectionEnd

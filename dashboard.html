@@ -2,10 +2,10 @@
 <html lang="en" data-appearance="">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>audiomux</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect width='1024' height='1024' rx='228' fill='%23f06a33'/%3E%3Cpath d='M296 600V512a216 216 0 0 1 432 0v88' fill='none' stroke='%23fff' stroke-width='68' stroke-linecap='round'/%3E%3Crect x='236' y='556' width='148' height='236' rx='66' fill='%23fff'/%3E%3Crect x='640' y='556' width='148' height='236' rx='66' fill='%23fff'/%3E%3C/svg%3E">
+<title>AudioMux</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <script>
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const savedTheme = document.documentElement.dataset.appearance;
@@ -27,10 +27,20 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     --low:#080c1b4a; --track:#41465f; --green:#8edfc8; --dot:#7befc6; --hero:#f1eaff; --meta:#d3cde9;
     --eq:#baa2ff; --art:#353559; --icon:#3a3655; --bad:#ff968a; --shade:#28294488; --shadow:#19162f63;
   }
+  /* Phone status bars, notches and gesture bars. iOS reports them through env(); Android's
+     WebView may not, so MainActivity sets --inset-* from the window insets. */
+  :root {
+    --safe-top:max(env(safe-area-inset-top,0px),var(--inset-top,0px));
+    --safe-right:max(env(safe-area-inset-right,0px),var(--inset-right,0px));
+    --safe-bottom:max(env(safe-area-inset-bottom,0px),var(--inset-bottom,0px));
+    --safe-left:max(env(safe-area-inset-left,0px),var(--inset-left,0px));
+    --tabbar:0px; /* the phone tab bar's height above the gesture bar */
+  }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
   html { background:var(--bg); color-scheme:light; }
-  body { margin:0; color:var(--text); font:500 15px/1.35 var(--font); letter-spacing:-.012em; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }
+  body::before { content:""; position:fixed; z-index:9; inset:0 0 auto; height:var(--safe-top); background:var(--sand); pointer-events:none; }
+  body { margin:0; padding:var(--safe-top) var(--safe-right) calc(var(--safe-bottom) + var(--tabbar)) var(--safe-left); color:var(--text); font:500 15px/1.35 var(--font); letter-spacing:-.012em; font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }
   button, select, input { font:inherit; letter-spacing:inherit; color:inherit; }
   button, summary, select { cursor:pointer; }
   button { padding:0; border:0; background:none; }
@@ -40,7 +50,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   svg { display:block; flex:none; }
   h1,h2,h3,p { margin:0; }
   h2,h3 { font-size:20px; letter-spacing:-.65px; font-weight:600; }
-  .wrap { display:grid; grid-template-columns:clamp(206px,19.7vw,255px) minmax(0,1fr); min-height:100vh; }
+  .wrap { display:grid; grid-template-columns:clamp(206px,19.7vw,255px) minmax(0,1fr); min-height:calc(100vh - var(--safe-top) - var(--safe-bottom) - var(--tabbar)); }
   main { min-width:0; padding:clamp(16px,1.75vw,28px); width:100%; max-width:1370px; margin-inline:auto; }
   .pill, .chip, select {
     display:inline-flex; align-items:center; justify-content:center; height:34px; gap:6px; padding:0 12px;
@@ -78,9 +88,9 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .help:empty { display:none; }
 
   /* Paired headsets and tools */
-  .rail { position:sticky; top:0; height:100vh; overflow-y:auto; padding:24px 13px 18px; background:var(--sand); display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--line); }
+  .rail { position:sticky; top:var(--safe-top); height:calc(100vh - var(--safe-top) - var(--safe-bottom)); overflow-y:auto; padding:24px 13px 18px; background:var(--sand); display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--line); }
   .brand { font-size:24px; letter-spacing:-1.25px; font-weight:700; margin:1px 7px 29px; }
-  .brand svg, .trayhead > svg { color:var(--solid); }
+  .brand img, .trayhead > img { display:block; flex:none; }
   .railhead { margin:0 4px 3px 10px; color:var(--muted); }
   #liveCount { color:var(--green); letter-spacing:0; font-size:12px; margin-left:6px; text-transform:none; }
   #traySelect { width:100%; height:23px; padding:0 3px; background:var(--sand); border:0; border-radius:6px; color:var(--text); font-size:14px; font-weight:650; }
@@ -205,23 +215,26 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   /* Settings uses neutral surfaces in both themes so the controls stand
      apart from the headset artwork behind the dialog. */
   html:has(#settings[open]) { overflow:hidden; }
-  .settings {
+  /* The phone tab bar stays visible below Settings and takes its surfaces. */
+  .settings, :root:has(#settings[open]) .tabbar {
     --bg:#fff; --sand:#f7f7f7; --paper:#fcfcfc; --text:#202020; --soft:#484848; --muted:#686868;
     --line:#e6e6e6; --low:#f2f2f2; --glass:#fff; --track:#d4d4d4; --solid:#245de3; --on-solid:white;
     --entry:#fff; --edge:#d6d6d6; --active:#eaeaea; --separator:#eaeaea; --bad:#a33e20;
+  }
+  .dark .settings, .dark:has(#settings[open]) .tabbar {
+    --bg:#000; --sand:#101010; --paper:#080808; --text:#ededed; --soft:#d4d4d4; --muted:#a1a1a1;
+    --line:#191919; --low:#151515; --glass:#111; --track:#242424; --solid:#396ff5; --on-solid:white;
+    --entry:#101010; --edge:#303030; --active:#191919; --separator:#141414; --bad:#ffab88;
+  }
+  .settings {
     --prefPad:clamp(16px,1.1vw,21px);
     position:fixed; margin:auto; padding:0; color:var(--text); background:var(--bg);
-    width:min(1200px, calc((100vw - 72px) * 0.75)); height:min(1040px, calc(100vh - 72px));
+    width:min(1200px, calc((100vw - 72px) * 0.75)); height:min(1040px, calc(100vh - 72px - var(--safe-top) - var(--safe-bottom)));
     max-width:none; max-height:none; overflow:hidden; border:1px solid var(--line); border-radius:20px;
     box-shadow:0 20px 100px #0004; font-size:clamp(15px,1vw,18px); line-height:1.4; letter-spacing:-.018em;
     grid-template-columns:clamp(220px,18vw,300px) minmax(0,1fr);
     grid-template-rows:clamp(52px,3.15vw,60px) minmax(0,1fr);
     grid-template-areas:"rail bar" "rail body";
-  }
-  .dark .settings {
-    --bg:#000; --sand:#101010; --paper:#080808; --text:#ededed; --soft:#d4d4d4; --muted:#a1a1a1;
-    --line:#191919; --low:#151515; --glass:#111; --track:#242424; --solid:#396ff5; --on-solid:white;
-    --entry:#101010; --edge:#303030; --active:#191919; --separator:#141414; --bad:#ffab88;
   }
   .settings[open] { display:grid; }
   .settings .filtered { display:none; }
@@ -251,7 +264,6 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #prefTitle { color:var(--text); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .prefBar button { padding:8px; gap:6px; border-radius:8px; font-size:.86em; font-weight:600; }
   #done { color:var(--muted); font-size:1em; }
-  #prefSelect { display:none; }
   #prefScroll { grid-area:body; overflow:auto; overscroll-behavior:contain; scrollbar-color:var(--track) transparent; }
   .prefContent { width:min(100% - clamp(56px,9vw,240px),1060px); margin:clamp(26px,2vw,38px) auto 50px; }
   .settings h3 { font-size:1.12em; font-weight:600; line-height:1.35; letter-spacing:-.025em; margin:0 var(--prefPad) .8em; overflow-wrap:anywhere; }
@@ -305,7 +317,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #resetConfirm .routeButtons { justify-content:flex-end; margin-top:20px; }
   .settings #toast { position:absolute; }
   @media(max-width:1000px) {
-    .settings { width:min(1200px, calc((100vw - 72px) * 0.75)); height:calc(100vh - 32px); grid-template-columns:195px minmax(0,1fr); }
+    .settings { width:min(1200px, calc((100vw - 72px) * 0.75)); height:calc(100vh - 32px - var(--safe-top) - var(--safe-bottom)); grid-template-columns:195px minmax(0,1fr); }
     .prefContent { width:calc(100% - 40px); }
     .prefBar { padding-left:18px; }
     #prefNav button { padding-inline:10px; }
@@ -313,11 +325,16 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     #prefReset { font-size:1em; }
   }
   @media(max-width:740px) {
-    .settings { width:100vw; height:100vh; height:100dvh; border:0; border-radius:0; grid-template-columns:100%; grid-template-rows:52px 54px minmax(0,1fr); grid-template-areas:"bar" "rail" "body"; }
-    .prefRail { flex-direction:row; gap:10px; align-items:center; justify-content:space-between; padding:0 14px; border:0; border-bottom:1px solid var(--line); }
-    #prefNav, .prefDevice, .prefSearch kbd { display:none; }
-    #prefSelect { display:block; max-width:56%; }
-    .prefSearch { min-width:0; height:40px; flex:1; padding:0; gap:6px; }
+    /* A full-screen sheet above the tab bar, opened without a modal so the bar stays usable. */
+    .settings { inset:0 0 auto; margin:0; z-index:11; width:100vw; height:calc(100vh - var(--tabbar) - var(--safe-bottom)); height:calc(100dvh - var(--tabbar) - var(--safe-bottom)); border:0; border-radius:0; box-shadow:none; padding:var(--safe-top) var(--safe-right) 0 var(--safe-left); grid-template-columns:100%; grid-template-rows:52px auto minmax(0,1fr); grid-template-areas:"bar" "rail" "body"; }
+    .prefRail { gap:4px; padding:0 0 10px; border:0; border-bottom:1px solid var(--line); }
+    .prefDevice, .prefSearch kbd, #prefNav .navLabel { display:none; }
+    .prefSearch { min-width:0; height:44px; padding:0 15px; gap:8px; }
+    #prefNav { flex:none; display:flex; gap:6px; overflow-x:auto; padding:2px 14px; scroll-padding-inline:14px; scrollbar-width:none; overscroll-behavior-x:contain; }
+    #prefNav::-webkit-scrollbar { display:none; }
+    #prefNav button { flex:none; width:auto; height:36px; margin:0; padding:0 14px; gap:7px; border:1px solid var(--edge); border-radius:99px; white-space:nowrap; }
+    #prefNav button[aria-current="page"] { background:var(--text); color:var(--bg); border-color:transparent; }
+    .settings #toast { bottom:24px; }
     .prefBar { gap:3px; padding-inline:15px 6px; }
     #settingsTitle { gap:9px; }
     .prefContent { width:calc(100% - 24px); margin-top:20px; }
@@ -408,7 +425,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .zoom { display:flex; border:1px solid var(--line); border-radius:11px; overflow:hidden; background:var(--paper); }
   .zoom button { width:36px; height:32px; display:grid; place-items:center; color:var(--soft); }
   .zoom button:hover { background:var(--glass); color:var(--text); }
-  #groupEditor { width:min(540px,95vw); max-height:92vh; padding:24px; color:var(--text); background:var(--sand); border:1px solid var(--line); border-radius:18px; box-shadow:0 20px 80px #0005; }
+  #groupEditor { inset:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); width:min(540px,95vw - var(--safe-left) - var(--safe-right)); max-height:calc(92vh - var(--safe-top) - var(--safe-bottom)); padding:24px; color:var(--text); background:var(--sand); border:1px solid var(--line); border-radius:18px; box-shadow:0 20px 80px #0005; }
   #groupEditor::backdrop { background:#0007; -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
   #groupForm { display:grid; gap:14px; }
   #groupForm h3 { margin-bottom:2px; }
@@ -432,7 +449,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     .map { height:max(340px, calc(100vh - 230px)); }
     .mapFind { flex-basis:100%; order:3; }
   }
-  #toast { position:fixed; z-index:10; bottom:24px; left:50%; transform:translate(-50%,12px); width:max-content; max-width:90%; border-radius:14px; background:var(--text); color:var(--paper); padding:12px 16px; font-size:14px; pointer-events:none; opacity:0; transition:opacity .2s, transform .2s; }
+  #toast { position:fixed; z-index:13; bottom:calc(24px + var(--safe-bottom) + var(--tabbar)); left:50%; transform:translate(-50%,12px); width:max-content; max-width:90%; border-radius:14px; background:var(--text); color:var(--paper); padding:12px 16px; font-size:14px; pointer-events:none; opacity:0; transition:opacity .2s, transform .2s; }
   #toast.show { transform:translate(-50%,0); opacity:1; }
   #toast.err { background:var(--bad); color:var(--paper); }
   .pending, .col:has(.pending) i { animation:pend .6s ease-in-out infinite alternate; pointer-events:none; }
@@ -459,7 +476,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     .wrap { display:block; }
     .rail { display:grid; grid-template-columns:1fr auto auto auto; align-items:center; gap:6px; height:auto; padding:10px 14px; position:static; border:0; }
     .brand { font-size:21px; margin:0; gap:6px; }
-    .brand svg { width:24px; }
+    .brand img { width:24px; height:24px; }
     .railhead { grid-column:2; grid-row:1; margin:0; }
     .railhead h3,.rail .spacer,.tests span,.ctl .label { display:none; }
     .ctl, .tests { display:flex; margin:0; padding:0; border:0; grid-row:1; }
@@ -520,6 +537,20 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     .chip { font-size:12px; padding:0 10px; }
   }
   @media(min-width:441px) { .menu .compact { display:none; } }
+  /* Phones switch between Home, Groups and Settings from a bottom tab bar instead of the rail's buttons. */
+  .tabbar { display:none; }
+  @media(max-width:740px) {
+    :root { --tabbar:62px; }
+    body.tray { --tabbar:0px; }
+    .rail .ctl, .tray .tabbar { display:none; }
+    .rail { grid-template-columns:1fr auto auto; }
+    .map { height:max(300px, calc(100vh - 230px - var(--tabbar) - var(--safe-top) - var(--safe-bottom))); }
+    .tabbar { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; position:fixed; z-index:12; inset:auto 0 0; height:calc(var(--tabbar) + var(--safe-bottom)); padding:0 var(--safe-right) var(--safe-bottom) var(--safe-left); color:var(--muted); background:var(--sand); border-top:1px solid var(--line); }
+    .tabbar button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:12px; font-weight:600; letter-spacing:0; }
+    .tabbar svg { width:56px; height:30px; padding:4px 16px; border-radius:99px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; transition:background .15s; }
+    .tabbar button[aria-current="page"] { color:var(--text); }
+    .tabbar button[aria-current="page"] svg { color:var(--solid); background:color-mix(in srgb, var(--solid) 16%, transparent); }
+  }
   @media(max-width:360px) {
     .rail { padding:8px; gap:2px; }
     .brand { font-size:18px; }
@@ -555,7 +586,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   body.tray { display: flex; flex-direction: column; min-height: 100vh; overflow: hidden; background: var(--sand); }
   .tray .showcase, .tray .rail, .tray .banner, .tray #unsup, .tray .eq, .tray .dev, .tray .batt .foot small { display: none !important; }
   .tray .trayhead { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px 16px; }
-  .trayhead > svg { width: 34px; height: 34px; border-radius: 10px; }
+  .trayhead > img { width: 34px; height: 34px; }
   .trayhead .tx { flex: 1; min-width: 0; }
   .trayhead b { display: block; font-weight: 680; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trayhead small { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
@@ -595,13 +626,13 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
 </head>
 <body>
 <header class="trayhead">
-  <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11v3 M6 7v11 M10 3v18 M14 6v12 M18 9v6 M22 11v2"/></svg>
-  <div class="tx"><b id="trayName">audiomux</b><select id="traySelect" hidden aria-label="Headset to control"></select><small role="status"><span class="dot" id="trayDot"></span><span id="traySub">Not connected</span></small></div>
-  <button class="pill sm icon" id="trayOpen" title="Open audiomux" aria-label="Open audiomux"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4 10 14M18 13v6H5V6h6"/></svg></button>
+  <img src="icon.svg" alt="" width="34" height="34">
+  <div class="tx"><b id="trayName">AudioMux</b><select id="traySelect" hidden aria-label="Headset to control"></select><small role="status"><span class="dot" id="trayDot"></span><span id="traySub">Not connected</span></small></div>
+  <button class="pill sm icon" id="trayOpen" title="Open AudioMux" aria-label="Open AudioMux"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4 10 14M18 13v6H5V6h6"/></svg></button>
 </header>
 <div class="wrap">
   <aside class="rail" aria-label="Headsets">
-    <h1 class="brand"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11v3 M6 7v11 M10 3v18 M14 6v12 M18 9v6 M22 11v2"/></svg>audiomux</h1>
+    <h1 class="brand"><img src="icon.svg" alt="" width="28" height="28">AudioMux</h1>
     <div class="railhead">
       <h3 id="railTitle">Headsets<span id="liveCount"></span></h3>
       <button class="pill icon" id="rescan" title="Reload list" aria-label="Reload paired devices"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg></button>
@@ -660,7 +691,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   </section>
   <section class="unsup-pane" id="unsup" hidden>
     <b><span id="unsupName"></span> isn't supported</b>
-    <span>It doesn't offer a control service audiomux speaks. audiomux works with Sony headsets like the WH-CH720N and with Galaxy Buds Pro or newer (Buds2, Buds FE, Buds Core, Buds3…). Pick one from the list to see its controls.</span>
+    <span>It doesn't offer a control service AudioMux speaks. AudioMux works with Sony headsets like the WH-CH720N and with Galaxy Buds Pro or newer (Buds2, Buds FE, Buds Core, Buds3…). Pick one from the list to see its controls.</span>
   </section>
 
   <div class="grid" id="controls">
@@ -761,8 +792,14 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   <button class="pill solid" id="trayMain" hidden></button>
   <span class="spacer"></span>
   <button class="pill icon" id="trayPower" title="Turn the headset off" aria-label="Turn the headset off"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg><span>Turn off?</span></button>
-  <button class="pill" id="trayQuit" title="Quit audiomux">Quit</button>
+  <button class="pill" id="trayQuit" title="Quit AudioMux">Quit</button>
 </footer>
+
+<nav class="tabbar" aria-label="Sections">
+  <button data-tab="home"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>Home</button>
+  <button data-tab="groups" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 19a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M8 12c4 0 4-7 8-7M8 12c4 0 4 7 8 7"/></svg>Groups</button>
+  <button data-tab="settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 3 10 1.8h4L15 4l2.1 1 2.5-.4 2 3.4L20 10v4l1.6 2-2 3.4-2.5-.4-2.1 1-1 2.2h-4L9 20l-2-1-2.6.4-2-3.4L4 14v-4L2.4 8l2-3.4L7 5l2-1z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></svg>Settings</button>
+</nav>
 
 <dialog id="groupEditor" aria-labelledby="editorTitle">
   <form id="groupForm">
@@ -800,7 +837,6 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
       <button data-page="sync"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12-6 4V2l6 4L6 18"/></svg>Bluetooth sync</button>
       <button data-page="blocked"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM5.6 5.6l12.8 12.8"/></svg>Blocked devices</button>
     </nav>
-    <select id="prefSelect" aria-label="Settings category"><option value="" disabled hidden>Search results</option></select>
     <div class="prefDevice"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 15v-3a9 9 0 0 1 18 0v3M3 14h4v7H5a2 2 0 0 1-2-2z M21 14h-4v7h2a2 2 0 0 0 2-2z"/></svg><span id="prefDevice"></span></div>
   </aside>
   <header class="prefBar">
@@ -875,12 +911,12 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <p id="mixEmpty" hidden>Add audio devices to this computer’s broadcast group to adjust their volume and delay.</p>
           </div>
           <details class="prefCard prefBody" id="appRouting" hidden><summary>Route individual apps</summary>
-            <p>Start playback in an app, then choose audiomux to share its sound or a physical output for direct playback.</p>
+            <p>Start playback in an app, then choose AudioMux to share its sound or a physical output for direct playback.</p>
             <button class="pill sm" id="scanApps">Refresh streams</button>
             <div id="routeApps"></div>
           </details>
           <details class="prefCard prefBody" id="windowsCable"><summary>Use one virtual output</summary>
-            <p>With a virtual cable installed, rename its stereo playback device to audiomux in Windows Sound. Select it here and in Windows. Keep the headset outputs enabled. Switch back to a headset in Windows before quitting or deactivating the group.</p>
+            <p>With a virtual cable installed, rename its stereo playback device to AudioMux in Windows Sound. Select it here and in Windows. Keep the headset outputs enabled. Switch back to a headset in Windows before quitting or deactivating the group.</p>
             <button class="pill sm" id="cableHelp">VB-CABLE website ↗</button>
           </details>
         </section>
@@ -1192,7 +1228,7 @@ function renderPlayback() {
   if (!settingsOpen) return;
   if (!routeLoaded) loadOutputs();
   const linux=p.platform==="linux", mac=p.platform==="darwin", win=!linux&&!mac;
-  $("#routeIntro").textContent = (linux ? "Save the audiomux virtual output here. It appears in your system sound settings while this computer’s group is on. Pick it there." :
+  $("#routeIntro").textContent = (linux ? "Save the AudioMux virtual output here. It appears in your system sound settings while this computer’s group is on. Pick it there." :
     mac ? "Pick BlackHole 2ch here and as your Mac’s sound output, then select Save source. Allow audio input access when prompted (physical microphones are never used)." :
     "Pick the sound output your apps play through, then select Save source. To share only some apps, pick a virtual cable here and send just those apps to it in App volume mixer.") +
     " AudioMux copies sound from it only while this computer’s group is turned on in Groups (including calls and notifications).";
@@ -1279,7 +1315,7 @@ function groupModel(v) {
   }
   for (const g of v.groups) for (const a of g.devices) { dev(a); owner.set(a, g); }
   for (const d of devices.values()) d.name ||= d.address;
-  const nameOf = id => id === v.self ? "this computer" : members.get(id)?.name || memberNames.get(id) || "an offline computer";
+  const nameOf = id => id === v.self ? (members.get(id)?.platform === "android" ? "this phone" : "this computer") : members.get(id)?.name || memberNames.get(id) || "an offline computer";
   return {members, devices, owner, nameOf};
 }
 
@@ -1333,7 +1369,7 @@ function renderGroups() {
     const m = M.members.get(id), self = id === v.self, android = m?.platform === "android";
     const name = m?.name || memberNames.get(id) || "Offline computer", key = esc(id);
     const sub = !m ? (g?.active && g.release ? `Offline · Releasing in ${g.release} s` : "Offline")
-      : (self ? "This computer" : "Online") + (android ? " · Can’t broadcast" : "");
+      : (self ? (android ? "This phone" : "This computer") : "Online") + (android ? " · Member only" : "");
     const fix = self && g?.active && !m.capture && primary.playback ? '<span class="tags"><button data-goto-playback data-key="cap">Choose audio source</button></span>' : "";
     const add = edit && m && !android && !g ? `<button class="plus" data-new="${key}" data-key="new:${key}" title="New group from ${esc(name)}" aria-label="New group from ${esc(name)}">${ICONS.plus}</button>` : "";
     const [ok, cls] = match(MAP.src, y, name);
@@ -1556,6 +1592,7 @@ function render() {
   $("#controls").classList.toggle("preview-only", !ok && preview);
   $("#unsup").hidden = ok;
   $("#settingsBtn").setAttribute("aria-pressed", settingsOpen);
+  $(".wrap").inert = settingsOpen && phone.matches;
   if (S.theme != null || paintedDark === undefined) applyTheme(S.theme ?? savedTheme); // missing while the app is unreachable: keep the last one
   $$("#theme .chip").forEach((x) => { const sel = x.dataset.theme === (S.theme || ""); x.classList.toggle("on", sel); x.setAttribute("aria-pressed", sel); });
   $("#unsupName").textContent = cur?.name || "";
@@ -1587,7 +1624,7 @@ function render() {
     block.innerHTML = blocked ? "Unblock" : ICONS.block;
   }
   $("#blockHeadset").classList.toggle("icon", !blocked);
-  $("#blockHeadset").title = blocked ? "Unblock headset" : "Block headset in audiomux";
+  $("#blockHeadset").title = blocked ? "Unblock headset" : "Block headset in AudioMux";
   $("#blockHeadset").setAttribute("aria-label", $("#blockHeadset").title);
   $("#powerBtn").hidden = S.remote || !on || kind !== "sony";
   $("#connectBtn span").textContent = busy ? "Disconnect" : "Connect";
@@ -1597,7 +1634,7 @@ function render() {
   $("#banner").classList.toggle("show", !!S.error);
   $("#bannerText").textContent = S.error || "";
   $("#retryControl").hidden = !S.error || !selected || !retrying || blocked || !!S.remote;
-  $("#help").textContent = blocked ? "Blocked in audiomux. System Bluetooth is unchanged."
+  $("#help").textContent = blocked ? "Blocked in AudioMux. System Bluetooth is unchanged."
     : S.remote ? "Another group member controls this headset. Disconnect to stop syncing it here." : on ? "" : retrying ? "Disconnect to stop retrying." : busy ? "Opening the control channel…"
     : cur && kind ? (primary.other_headsets && [...sessions.values()].some(h => h.status === "connected") ? "Other headsets will stay connected." : "Turn on the headset to connect.")
     : "Pair a headset in Bluetooth settings.";
@@ -1659,10 +1696,10 @@ function render() {
     ? `<div class="slot used">${ICONS[same(used[i].mac, S.local) ? "laptop" : kindOf(used[i].name)]}<span>${esc(same(used[i].mac, S.local) ? "This computer" + (used[i].name ? ` (${used[i].name})` : "") : used[i].name || "Unnamed device")}</span>${used[i].playing ? '<span class="eqbars" title="Playing"><i></i><i></i><i></i></span>' : ""}</div>`
     : '<div class="slot free"><span>Free slot</span></div>').join("");
 
-  $("#trayName").textContent = S.model || cur?.name || "audiomux";
+  $("#trayName").textContent = S.model || cur?.name || "AudioMux";
   $("#trayDot").className = "dot " + st;
-  $("#traySub").textContent = blockedHeadset(S.address) ? "Blocked in audiomux" : on ? [S.remote ? "Synced" : "Connected", S.codec].filter(Boolean).join(" · ") : st === "connecting" ? "Connecting…"
-    : S.error || (S.address ? "Not connected" : "Open audiomux to pick your headset");
+  $("#traySub").textContent = blockedHeadset(S.address) ? "Blocked in AudioMux" : on ? [S.remote ? "Synced" : "Connected", S.codec].filter(Boolean).join(" · ") : st === "connecting" ? "Connecting…"
+    : S.error || (S.address ? "Not connected" : "Open AudioMux to pick your headset");
   const here = on && devs?.find((d) => same(d.mac, S.local));
   const [label, act] = st === "disconnected" && S.address && !blockedHeadset(S.address) ? ["Connect", "connect"] : here?.connected && !here.playing && !blockedSource(here.mac) ? ["Play here", "play_here"] : [];
   const lockedAway = act === "play_here" && (!!S.hold || !!S.lock && !same(S.lock, S.local));
@@ -1721,6 +1758,12 @@ function render() {
     }).join("");
   if (devHTMLNow !== devHTML) $("#devices").innerHTML = devHTML = devHTMLNow; // rebuilding every poll would drop a .pending button
   renderGroups();
+  const tab = settingsOpen ? "settings" : $("#groupsView").hidden ? "home" : "groups";
+  $('[data-tab="groups"]').hidden = $("#groupsBtn").hidden;
+  for (const b of $$(".tabbar button")) {
+    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
 
   if (S.notice && S.notice.id !== lastNotice) { if (lastNotice !== null) toast(S.notice.text); lastNotice = S.notice.id; }
   else if (!S.notice) lastNotice = 0;
@@ -1793,12 +1836,10 @@ $("#paired").addEventListener("click", (e) => {
 
 // Settings keeps the live dashboard underneath the modal. Filtering never
 // rebuilds a control, so polling does not discard edits or keyboard focus.
-const prefs = $("#settings"), search = $("#prefSearch"), category = $("#prefSelect");
+const prefs = $("#settings"), search = $("#prefSearch");
 const pages = [...$("#prefNav").querySelectorAll("[data-page]")].map(button => {
   const key = button.dataset.page, label = button.textContent;
-  const option = new Option(label, key);
-  category.add(option);
-  return {key, label, button, option, panel: $('[data-panel="' + key + '"]')};
+  return {key, label, button, panel: $('[data-panel="' + key + '"]')};
 });
 let settingsPage = "general";
 
@@ -1814,7 +1855,6 @@ function filterSettings() {
   const matches = (el, title) => !query || (title + " " + searchText(el)).toLowerCase().replace(/\s+/g, " ").includes(query);
   const current = pages.find(p => p.key === settingsPage && !p.button.hidden) || pages[0];
   settingsPage = current.key;
-  category.value = query ? "" : settingsPage;
   $("#prefTitle").textContent = query ? "Search results" : current.label;
   for (const group of $$(".prefGroup")) {
     const rows = [...group.querySelectorAll(".opt")];
@@ -1837,7 +1877,7 @@ function renderSettings(cur) {
   const group = primary.bluetooth_sync, playback = primary.playback;
   const android = !$("#androidOutput").hidden;
   const unavailable = {sync: !group, playback: !playback && !android};
-  for (const p of pages) p.option.hidden = p.button.hidden = !!unavailable[p.key];
+  for (const p of pages) p.button.hidden = !!unavailable[p.key];
   for (const b of $$("[data-goto]")) b.hidden = unavailable[b.dataset.goto];
   $("#syncValue").textContent = group?.mode ? (group.mode === "host" ? "Hosting" : "Joined") : "Off";
   const name = cur?.name || S.model || S.address;
@@ -1862,7 +1902,12 @@ function changePage(page) {
   renderSync();
   filterSettings();
   $("#prefScroll").scrollTop = 0;
+  $("#prefNav [aria-current]")?.scrollIntoView({block: "nearest", inline: "nearest"});
 }
+
+// Phones show Settings as a sheet above the tab bar rather than a modal, so the bar stays usable.
+const phone = matchMedia("(max-width:740px)");
+phone.addEventListener?.("change", () => { if (prefs.open) { prefs.close(); openSettings(settingsPage); } });
 
 async function openSettings(page = "general") {
   if (prefs.open) return;
@@ -1873,8 +1918,10 @@ async function openSettings(page = "general") {
   settingsPage = page;
   prefs.append($("#toast"));
   render();
-  prefs.showModal();
+  if (phone.matches) prefs.show();
+  else prefs.showModal();
   $("#prefScroll").scrollTop = 0;
+  $("#prefNav [aria-current]")?.scrollIntoView({block: "nearest", inline: "nearest"});
   const boot = $("#boot");
   boot.disabled = true;
   try {
@@ -1887,6 +1934,14 @@ async function openSettings(page = "general") {
 
 $("#settingsBtn").addEventListener("click", () => openSettings());
 $("#done").addEventListener("click", () => prefs.close());
+$(".tabbar").addEventListener("click", e => {
+  const tab = e.target.closest("[data-tab]")?.dataset.tab;
+  if (tab === "settings") return openSettings();
+  if (!tab) return;
+  if (prefs.open) { prefs.close(); settingsOpen = false; } // its close event renders a task later
+  if ((tab === "groups") !== (view === "groups")) showGroups(tab === "groups");
+  else render();
+});
 prefs.addEventListener("close", () => {
   if (prefs.open) return;
   settingsOpen = false;
@@ -1904,7 +1959,6 @@ prefs.addEventListener("click", e => {
     if (b.dataset.goto) $("#settingsTitle").focus();
   }
 });
-category.addEventListener("change", () => changePage(category.value));
 search.addEventListener("input", () => {
   showGroupCode = false;
   renderSync();
@@ -1916,6 +1970,8 @@ prefs.addEventListener("keydown", e => {
   if (e.key === "Escape" && search.value) {
     e.preventDefault();
     changePage(settingsPage);
+  } else if (e.key === "Escape" && !prefs.matches(":modal")) {
+    prefs.close(); // the phone sheet has no built-in Escape
   } else if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches("input, select, textarea")) {
     e.preventDefault();
     search.focus();
@@ -1983,22 +2039,35 @@ $("#zoomOut").addEventListener("click", () => zoomMap(1 / 1.2));
 $("#zoomFit").addEventListener("click", fitMap);
 window.addEventListener("resize", () => { if (!mapMoved && view === "groups") fitMap(); });
 const map = $("#map");
+// One pointer pans; two pinch, zooming around their midpoint while it pans. Pointers in map coordinates.
+const pointers = new Map();
 let pan = null;
+function gesture() {
+  const r = map.getBoundingClientRect(), [a, b = a] = pointers.values();
+  return {x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top, d: Math.hypot(a.x - b.x, a.y - b.y)};
+}
 map.addEventListener("pointerdown", e => {
   if (e.button !== 0 || e.target.closest("button, input, summary, .menu, select")) return;
-  pan = {id: e.pointerId, x: e.clientX - mapT.x, y: e.clientY - mapT.y};
+  pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
   map.setPointerCapture(e.pointerId);
   map.classList.add("panning");
+  pan = gesture();
 });
 map.addEventListener("pointermove", e => {
-  if (pan?.id !== e.pointerId) return;
-  mapT.x = e.clientX - pan.x;
-  mapT.y = e.clientY - pan.y;
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  const now = gesture();
+  mapT.x += now.x - pan.x;
+  mapT.y += now.y - pan.y;
   mapMoved = true;
-  applyMap();
+  if (pan.d && now.d) zoomMap(now.d / pan.d, now.x, now.y);
+  else applyMap();
+  pan = now;
 });
 for (const type of ["pointerup", "pointercancel"]) map.addEventListener(type, e => {
-  if (pan?.id === e.pointerId) { pan = null; map.classList.remove("panning"); }
+  if (!pointers.delete(e.pointerId)) return;
+  if (pointers.size) pan = gesture(); // the remaining finger carries on panning from where it is
+  else { pan = null; map.classList.remove("panning"); }
 });
 map.addEventListener("wheel", e => {
   e.preventDefault();
@@ -2160,6 +2229,14 @@ document.addEventListener("keydown", e => {
     menu.querySelector("summary").focus();
   });
 });
+// What Android's Back closes: the topmost dialog, then an open menu, then the groups view.
+// Nothing on the headset view, so Back leaves the app.
+function backStep() {
+  const dialog = [...$$("dialog[open]")].pop(), menu = $(".more[open]");
+  if (dialog) return () => dialog.close();
+  if (menu) return () => { menu.open = false; };
+  if (!$("#groupsView").hidden) return () => showGroups(false);
+}
 $("#devices").addEventListener("click", (e) => {
   if (e.target.closest("[data-groups]")) return showGroups();
   const b = e.target.closest("button[data-act]");
@@ -2167,7 +2244,7 @@ $("#devices").addEventListener("click", (e) => {
   if (b.dataset.op === "unpair" && !confirm(`Forget "${b.dataset.name}"? It will need to be paired again.`)) return;
   if (b.dataset.act === "block_source") {
     if (!S.local && b.dataset.on === "true" &&
-        !confirm("Blocking the device running audiomux can disconnect the dashboard. Continue only if this is another device.")) return;
+        !confirm("Blocking the device running AudioMux can disconnect the dashboard. Continue only if this is another device.")) return;
     return api("block_source", {address: S.address, mac: b.dataset.mac, on: b.dataset.on === "true"});
   }
   api(b.dataset.act, {op: b.dataset.op, mac: b.dataset.mac});

@@ -1,7 +1,11 @@
 <resources>
-    <string name="nearby_devices_help">Allow Nearby devices so audiomux can control your paired headphones. Pair your headset in Android’s Bluetooth settings first.</string>
+    <string name="nearby_devices_help">Allow Nearby devices so AudioMux can control your paired headphones. Pair your headset in Android’s Bluetooth settings first.</string>
     <string name="open_permissions">Open app permissions</string>
     <string name="webview_failed">Android WebView stopped. You can still select media output. If this keeps happening, update Android System WebView.</string>
     <string name="reload_dashboard">Reload dashboard</string>
     <string name="media_output">Media output</string>
+    <string name="running_channel">Running in the background</string>
+    <string name="running_title">AudioMux is running</string>
+    <string name="running_text">Stays connected while you use other apps</string>
+    <string name="quit">Quit</string>
 </resources>

@@ -57,6 +57,7 @@ public final class SmokeTest extends Instrumentation {
                 check(error.contains("Turn on Bluetooth") || error.contains("no Bluetooth adapter"), "JNI must translate the Android Bluetooth exception: " + error);
             }
             paired.disconnect();
+            check(!NativeBridge.busy(), "nothing should keep the app running in the background");
             NativeBridge.pause();
             NativeBridge.resume();
             result.putString("stream", "AudioMux Android smoke test passed: JNI, authenticated API, dashboard, settings, lifecycle.\n");

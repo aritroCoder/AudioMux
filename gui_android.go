@@ -64,6 +64,26 @@ func AMPause() {
 	}
 }
 
+// Java keeps a foreground service while this is true, so leaving the app
+// doesn't drop the Bluetooth group, the headset link or its locks.
+//
+//export AMBusy
+func AMBusy() C.int {
+	androidServer.Lock()
+	defer androidServer.Unlock()
+	h := androidServer.hs
+	if h == nil {
+		return 0
+	}
+	g := androidServer.group
+	g.edit.Lock()
+	grouped := g.cfg.Sync != nil
+	g.edit.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return C.int(btoi(grouped || h.enabled))
+}
+
 //export AMResume
 func AMResume() {
 	androidServer.Lock()

@@ -215,7 +215,7 @@ func (h *Headset) budsInit(l io.ReadWriteCloser) {
 	}
 	h.mu.Unlock()
 	if !known {
-		h.fail(l, "These Galaxy Buds aren't supported; audiomux works with Buds Pro and newer")
+		h.fail(l, "These Galaxy Buds aren't supported; AudioMux works with Buds Pro and newer")
 	}
 }
 

@@ -64,7 +64,7 @@ func macCallOutput(address string, stop <-chan struct{}, started func()) error {
 		}
 	}
 	if permission != 3 {
-		return errors.New("allow microphone access for audiomux in macOS Privacy & Security")
+		return errors.New("allow microphone access for AudioMux in macOS Privacy & Security")
 	}
 	list := devices.Send(sel("devicesWithMediaType:"), audio)
 	var mic objc.ID

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- assets/icon.svg's headphones, at the same scale as ic_launcher_background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <group android:translateX="256" android:translateY="256">
+        <path android:pathData="M296,600V512a216,216 0,0 1,432 0v88" android:strokeWidth="68" android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="0" android:startY="262" android:endX="0" android:endY="634"
+                    android:startColor="#FFFFFF" android:endColor="#FFF1EA" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M302,556h16a66,66 0,0 1,66 66v104a66,66 0,0 1,-66 66h-16a66,66 0,0 1,-66 -66v-104a66,66 0,0 1,66 -66zM706,556h16a66,66 0,0 1,66 66v104a66,66 0,0 1,-66 66h-16a66,66 0,0 1,-66 -66v-104a66,66 0,0 1,66 -66z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="556" android:endX="0" android:endY="792"
+                    android:startColor="#FFFFFF" android:endColor="#FFF1EA" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

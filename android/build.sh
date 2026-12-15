@@ -4,12 +4,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 : "${ANDROID_HOME:?Set ANDROID_HOME to the Android SDK directory}"
-ndk="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+ndk="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/$(uname -s | tr A-Z a-z)-x86_64/bin"
 version=$(sed -n 's/^VERSION=//p' build.sh)
 tag=${RELEASE_TAG:-}
 app_version=${tag#v}
-mkdir -p android/app/src/main/jniLibs android/app/src/main/res/mipmap-hdpi dist
-cp assets/icon.png android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+mkdir -p android/app/src/main/jniLibs dist
 
 for arch in arm64 amd64; do
     case $arch in

@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 // Called by Go on worker threads. A socket is closed concurrently with its
-// blocking read so Disconnect, backgrounding and adapter shutdown unblock it.
+// blocking read so Disconnect, Quit and adapter shutdown unblock it.
 @SuppressLint("MissingPermission")
 public final class NativeBridge {
     static { System.loadLibrary("audiomux"); }
@@ -68,6 +68,7 @@ public final class NativeBridge {
     static synchronized native String start(String filesDir);
     static native void pause();
     static native void resume();
+    static native boolean busy();
 
     private static void requireBluetooth() throws IOException {
         if (adapter == null) throw new IOException("This device has no Bluetooth adapter");

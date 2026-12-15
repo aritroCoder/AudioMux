@@ -31,7 +31,7 @@ func runApp(url string, background bool) {
 	app.Send(sel("setActivationPolicy:"), 0) // regular app: Dock icon and menu bar
 
 	// Closing the window only hides it, so the menu bar icon (and the headset link) stay up; the
-	// Dock icon or "Open audiomux" brings it back and Quit ends the app.
+	// Dock icon or "Open AudioMux" brings it back and Quit ends the app.
 	var win, popover, button objc.ID
 	closePopover := func() { popover.Send(sel("performClose:"), objc.ID(0)) }
 	showMain := func() {

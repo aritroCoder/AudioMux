@@ -67,8 +67,8 @@ jobs:
           $dir = "$env:LOCALAPPDATA\Programs\audiomux"
           $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Audiomux"
           $files = "$dir\audiomux.exe", "$dir\Uninstall.exe",
-            "$([Environment]::GetFolderPath('Programs'))\audiomux.lnk",
-            "$([Environment]::GetFolderPath('DesktopDirectory'))\audiomux.lnk"
+            "$([Environment]::GetFolderPath('Programs'))\AudioMux.lnk",
+            "$([Environment]::GetFolderPath('DesktopDirectory'))\AudioMux.lnk"
           foreach ($f in $files) { if (Test-Path $f) { throw "Run this on a clean runner: $f already exists" } }
 
           foreach ($pass in 1, 2) {  # the second pass upgrades in place
@@ -106,11 +106,11 @@ jobs:
           for zip in dist/audiomux-*-macos-*.zip; do
             dmg=${zip%.zip}.dmg && dir=$RUNNER_TEMP/$(basename "$dmg" .dmg)
             mkdir -p "$dir" && ditto -x -k "$zip" "$dir"
-            codesign --verify --strict --verbose=2 "$dir/audiomux.app"
+            codesign --verify --strict --verbose=2 "$dir/AudioMux.app"
             ln -s /Applications "$dir/Applications"
-            hdiutil create -volname audiomux -srcfolder "$dir" -format UDZO "$dmg"
+            hdiutil create -volname AudioMux -srcfolder "$dir" -format UDZO "$dmg"
           done
-          app=$RUNNER_TEMP/$(basename dist/audiomux-*-macos-arm64.zip .zip)/audiomux.app
+          app=$RUNNER_TEMP/$(basename dist/audiomux-*-macos-arm64.zip .zip)/AudioMux.app
           "$app/Contents/MacOS/audiomux" --headless &
           curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/api/state
           kill $!

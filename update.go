@@ -64,7 +64,7 @@ func fetchReleases() ([]release, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", appName+"/"+version)
+	req.Header.Set("User-Agent", appID+"/"+version)
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		return nil, err
