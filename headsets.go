@@ -270,7 +270,7 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 			return errors.New("unblock this headset before connecting")
 		}
 		h = g.controller(addr, false)
-		if err := h.connect(addr); err != nil {
+		if err := h.connectNow(addr); err != nil {
 			return err
 		}
 		delete(g.groups.auto, addr)

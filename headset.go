@@ -30,6 +30,12 @@ var openLink, linkUp, hostAddress = dial, osLinkUp, localAddress
 
 var errControlUnavailable = errors.New("Bluetooth is connected, but headset controls are unavailable. Another app may be using them. If this persists, restart the headset.")
 
+const (
+	waitingForLink  = "Waiting for the headset to connect to this device in Bluetooth settings. Retry now connects it from here, which may disconnect another device."
+	takenOver       = "Another device or app took the headset controls. Retry now takes them back."
+	closedByHeadset = "Headset closed the connection"
+)
+
 type cmdArgs struct {
 	Source  string `json:"source"`
 	Action  string `json:"action"`
@@ -88,6 +94,7 @@ type Headset struct {
 	enabled       bool
 	running       bool // one dial/session loop per controller
 	dialRequested bool
+	userDial      bool   // the pending dial came from Connect, which may page a headset the OS isn't linked to
 	coordinated   bool   // the sync host schedules direct connection attempts
 	ticket        string // unique request token, then channelInUse while dialing
 	link          io.ReadWriteCloser
@@ -387,7 +394,13 @@ func (h *Headset) fixMsg() []msg {
 	return []msg{setAutoSwitch(want), msgGetAutoSwitch}
 }
 
-func (h *Headset) connect(address string) error {
+// connect controls the headset once the OS is linked to it.
+func (h *Headset) connect(address string) error { return h.connectWith(address, false) }
+
+// connectNow is the dashboard's Connect. It may page the headset and take it from another device.
+func (h *Headset) connectNow(address string) error { return h.connectWith(address, true) }
+
+func (h *Headset) connectWith(address string, user bool) error {
 	if err := checkMAC(address); err != nil {
 		return err
 	}
@@ -410,7 +423,7 @@ func (h *Headset) connect(address string) error {
 		h.state = State{Status: "disconnected"}
 		h.local = ""
 	}
-	h.address, h.enabled = address, true
+	h.address, h.enabled, h.userDial = address, true, user
 	h.startLocked()
 	h.mu.Unlock()
 	return nil
@@ -579,6 +592,18 @@ func (h *Headset) run() {
 			h.mu.Unlock()
 			return
 		}
+		if !h.userDial {
+			h.mu.Unlock()
+			if !linkUp(address) {
+				h.awaitLink(address)
+				continue
+			}
+			h.mu.Lock()
+			if !h.enabled || h.remote != nil || h.address != address {
+				h.mu.Unlock()
+				continue
+			}
+		}
 		select {
 		case <-h.wake:
 		default:
@@ -592,7 +617,7 @@ func (h *Headset) run() {
 			<-h.wake // grant, a shared connection, disconnect, or leaving sync
 			continue
 		}
-		h.ticket, h.dialRequested = channelInUse, false
+		h.ticket, h.dialRequested, h.userDial = channelInUse, false, false
 		h.mu.Unlock()
 		l, buds, err := h.dial(address)
 		local := ""
@@ -608,11 +633,10 @@ func (h *Headset) run() {
 			h.state.Status = "disconnected"
 		} else if err != nil {
 			h.state.Status = "disconnected"
+			// Keep growing past the link's idle timeout, including after a refusal:
+			// frequent dials would hold the OS link up by themselves and defeat the link gate.
 			backoff = min(backoff*2, time.Minute)
 			if errors.Is(err, errControlUnavailable) {
-				// Releasing another app's control channel won't cause a
-				// Bluetooth link-up event to wake wait().
-				backoff = min(backoff, 10*time.Second)
 				h.state.Error = err.Error()
 			} else {
 				h.state.Error = "Could not reach headset: " + err.Error()
@@ -631,6 +655,7 @@ func (h *Headset) run() {
 			}
 			continue
 		}
+		taken := false
 		if err == nil {
 			backoff = 2 * time.Second
 			reason := h.session(l, buds)
@@ -640,14 +665,64 @@ func (h *Headset) run() {
 				h.state.Error = ""
 			} else if h.state.Error == "" {
 				h.state.Error = reason
+				taken = reason == closedByHeadset
 			}
 			h.mu.Unlock()
 		}
 		h.mu.Lock()
 		retry := h.enabled && h.remote == nil && h.autoReconnect && !h.dialRequested
 		h.mu.Unlock()
-		if retry {
+		if retry && taken && linkUp(address) {
+			h.yield(address)
+		} else if retry {
 			h.wait(backoff, address)
+		}
+	}
+}
+
+// yield leaves the controls to the device that took them until Connect is pressed or the OS link
+// drops. The headset gives its single control channel to the newest opener, so two controllers
+// that retry would take it from each other forever, and that churn jams it for every device.
+func (h *Headset) yield(address string) {
+	h.mu.Lock()
+	if h.enabled && h.remote == nil && h.address == address {
+		h.state.Error = takenOver
+	}
+	h.mu.Unlock()
+	t := time.NewTicker(linkPoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-h.wake:
+			return
+		case <-t.C:
+			if !linkUp(address) {
+				return
+			}
+		}
+	}
+}
+
+// awaitLink holds automatic dials until the OS links to the headset or Connect is pressed. Paging
+// a headset whose two multipoint slots are taken makes it drop a device, and repeated takeovers
+// jam its control channel for every device until it restarts.
+func (h *Headset) awaitLink(address string) {
+	h.mu.Lock()
+	if h.enabled && h.remote == nil && h.address == address {
+		h.ticket = "" // give up any group turn: there is nothing to dial
+		h.state.Status, h.state.Error = "disconnected", waitingForLink
+	}
+	h.mu.Unlock()
+	t := time.NewTicker(linkPoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-h.wake:
+			return
+		case <-t.C:
+			if linkUp(address) {
+				return
+			}
 		}
 	}
 }
@@ -714,7 +789,7 @@ func (h *Headset) session(l io.ReadWriteCloser, buds bool) string {
 		go h.initialise(l)
 	}
 	buf := make([]byte, 4096)
-	reason := "Headset closed the connection"
+	reason := closedByHeadset
 	for {
 		n, err := l.Read(buf)
 		for _, p := range feed(buf[:n]) {
@@ -765,7 +840,7 @@ func (h *Headset) initialise(l io.ReadWriteCloser) {
 		}
 		due := n%int(keepalive/lockPoll) == 0
 		if due && !h.requestOn(l, msgBattery, 1) {
-			l.Close() // silent link: force a reconnect instead of showing stale data
+			h.fail(l, "Headset stopped answering; reconnecting") // instead of showing stale data
 			return
 		}
 		h.mu.Lock()
@@ -953,7 +1028,7 @@ func (h *Headset) write(l io.ReadWriteCloser, data []byte) {
 	h.writeMu.Lock()
 	defer h.writeMu.Unlock()
 	if _, err := l.Write(data); err != nil {
-		l.Close()
+		h.fail(l, "Connection lost: "+err.Error())
 	}
 }
 

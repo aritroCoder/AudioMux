@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
 import android.bluetooth.BluetoothSocket;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -62,6 +63,21 @@ public final class NativeBridge {
         };
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         else context.registerReceiver(receiver, filter);
+        // ACL broadcasts miss links made before this process started. Go only dials headsets
+        // the phone is linked to, so seed those from the audio profiles.
+        if (adapter != null) {
+            BluetoothProfile.ServiceListener seed = new BluetoothProfile.ServiceListener() {
+                @Override public void onServiceConnected(int profile, BluetoothProfile proxy) {
+                    try {
+                        for (BluetoothDevice device : proxy.getConnectedDevices()) connected.add(device.getAddress());
+                    } catch (SecurityException ignored) {
+                    } finally { adapter.closeProfileProxy(profile, proxy); }
+                }
+                @Override public void onServiceDisconnected(int profile) { }
+            };
+            adapter.getProfileProxy(context, seed, BluetoothProfile.A2DP);
+            adapter.getProfileProxy(context, seed, BluetoothProfile.HEADSET);
+        }
         initialized = true;
     }
 

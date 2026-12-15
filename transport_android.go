@@ -63,7 +63,7 @@ func (l *androidLink) Read(p []byte) (int, error) {
 	// smaller reads never discard bytes from a Bluetooth frame.
 	data, err := androidCall(3, l.id, binary.BigEndian.AppendUint32(nil, uint32(len(p))))
 	if err != nil {
-		return 0, err
+		return 0, io.EOF // Android reports the peer closing the channel as an IOException
 	}
 	if len(data) == 0 {
 		return 0, io.EOF

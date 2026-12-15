@@ -256,14 +256,14 @@ func (l *macLink) Close() error {
 }
 
 // IOBluetooth silently drops an RFCOMM open to a device without an ACL link.
-// macOS keeps headsets connected for audio, but not a group computer.
-func page(address string) error {
+// Automatic headset dials wait for the OS link, so this pages a headset only on Connect.
+func page(address, peer string) error {
 	done := make(chan int32, 1)
 	var err error
 	if e := onMain(func() {
 		dev := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("deviceWithAddressString:"), nsString(strings.ReplaceAll(address, ":", "-")))
 		if dev == 0 {
-			err = errors.New("group computer is not paired with this Mac")
+			err = errors.New(peer + " is not paired with this Mac")
 			return
 		}
 		if objc.Send[bool](dev, sel("isConnected")) {
@@ -276,7 +276,7 @@ func page(address string) error {
 		macPages.Store(address, done)
 		if st := objc.Send[int32](dev, sel("openConnection:"), pageDelegate); st != 0 {
 			macPages.Delete(address)
-			err = fmt.Errorf("could not reach the group computer (0x%x)", uint32(st))
+			err = fmt.Errorf("could not reach the %s (0x%x)", peer, uint32(st))
 		}
 	}); e != nil {
 		return e
@@ -287,20 +287,22 @@ func page(address string) error {
 	select {
 	case status := <-done:
 		if status != 0 {
-			return fmt.Errorf("group computer did not answer (0x%x)", uint32(status))
+			return fmt.Errorf("%s did not answer (0x%x)", peer, uint32(status))
 		}
 		return nil
 	case <-time.After(20 * time.Second):
 		macPages.CompareAndDelete(address, done)
-		return errors.New("group computer did not answer")
+		return errors.New(peer + " did not answer")
 	}
 }
 
 func dial(address string, uuid [16]byte) (io.ReadWriteCloser, error) {
+	peer, service := "headset", "control connection"
 	if uuid == syncUUID {
-		if err := page(address); err != nil {
-			return nil, err
-		}
+		peer, service = "group computer", "AudioMux connection"
+	}
+	if err := page(address, peer); err != nil {
+		return nil, err
 	}
 	l := &macLink{opened: make(chan int32, 1), signal: make(chan struct{}, 1)}
 	var err error
@@ -309,10 +311,6 @@ func dial(address string, uuid [16]byte) (io.ReadWriteCloser, error) {
 	}
 	if err != nil {
 		return nil, err
-	}
-	peer, service := "headset", "control connection"
-	if uuid == syncUUID {
-		peer, service = "group computer", "AudioMux connection"
 	}
 	select {
 	case status := <-l.opened:

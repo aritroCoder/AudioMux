@@ -175,8 +175,9 @@ func TestDesktopRetryKeepsOtherSession(t *testing.T) {
 	linkUp = func(addr string) bool {
 		if addr == deskBuds {
 			waiting.Store(true)
+			return false
 		}
-		return false
+		return true
 	}
 	g := desktopHeadsets(config{Address: deskSony, HandsFree: new(false)})
 	defer g.shutdown()

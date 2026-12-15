@@ -19,8 +19,10 @@ import (
 const phone, laptop = "AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"
 
 // On macOS the real ones wait for the app's main run loop, which tests don't run.
+// Fake headsets count as linked, so automatic dials go ahead.
 func init() {
 	hostAddress = func() string { return "" }
+	linkUp = func(string) bool { return true }
 	listPaired = func() ([]pairedDevice, error) { return nil, nil }
 }
 
@@ -406,11 +408,15 @@ func TestDisconnectWhileDialing(t *testing.T) {
 	}
 }
 
-// A failed dial waits out its backoff, unless the OS reports the headset's link coming up.
+// Automatic dials wait for the OS link, so a device outside the headset's two slots never pages it.
+// A failed dial waits out its backoff, unless the link comes up again.
 func TestRedialOnLinkUp(t *testing.T) {
 	var mu sync.Mutex
 	dials, up := 0, false
 	count := func() int { mu.Lock(); defer mu.Unlock(); return dials }
+	setUp := func(v bool) { mu.Lock(); up = v; mu.Unlock() }
+	oldOpen, oldUp, oldPoll := openLink, linkUp, linkPoll
+	t.Cleanup(func() { openLink, linkUp, linkPoll = oldOpen, oldUp, oldPoll })
 	openLink = func(string, [16]byte) (io.ReadWriteCloser, error) {
 		mu.Lock()
 		dials++
@@ -420,25 +426,74 @@ func TestRedialOnLinkUp(t *testing.T) {
 	linkUp = func(string) bool { mu.Lock(); defer mu.Unlock(); return up }
 	linkPoll = 10 * time.Millisecond
 	h := newHeadset("AA:BB:CC:DD:EE:FF", true)
-	defer h.disconnect()
+	stopHeadset(t, h)
 
+	time.Sleep(100 * time.Millisecond)
+	if count() != 0 {
+		t.Fatal("paged a headset the OS isn't linked to")
+	}
+	if s := state(h); s.Status != "disconnected" || s.Error != waitingForLink {
+		t.Fatalf("state while waiting for the link = %+v", s)
+	}
+	setUp(true)
 	waitUntil(t, func() bool { return count() == 2 }) // Sony, then Galaxy Buds service
 	time.Sleep(100 * time.Millisecond)
 	if count() != 2 {
-		t.Fatal("redialled before the backoff with the link still down")
+		t.Fatal("redialled before the backoff while the link merely stayed up")
 	}
-	mu.Lock()
-	up = true
-	mu.Unlock()
+	setUp(false)
+	time.Sleep(50 * time.Millisecond)
+	setUp(true)
 	start := time.Now()
 	waitUntil(t, func() bool { return count() == 4 })
 	if time.Since(start) > time.Second {
 		t.Errorf("link up took %v to redial; the backoff is 4s", time.Since(start))
 	}
-	time.Sleep(100 * time.Millisecond)
-	if count() != 4 {
-		t.Error("redialled again while the link merely stayed up")
+}
+
+// The headset gives its control channel to the newest opener. The device it was taken from must
+// not take it back, or two controllers swap it forever and jam the headset.
+func TestYieldsWhenTakenOver(t *testing.T) {
+	var mu sync.Mutex
+	var fakes []*fakeHeadset
+	up := true
+	dials := func() int { mu.Lock(); defer mu.Unlock(); return len(fakes) }
+	setUp := func(v bool) { mu.Lock(); up = v; mu.Unlock() }
+	oldOpen, oldUp, oldPoll := openLink, linkUp, linkPoll
+	t.Cleanup(func() { openLink, linkUp, linkPoll = oldOpen, oldUp, oldPoll })
+	openLink = func(string, [16]byte) (io.ReadWriteCloser, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		f := &fakeHeadset{inbox: make(chan []byte, 256), autoSwitch: 1}
+		fakes = append(fakes, f)
+		return f, nil
 	}
+	linkUp = func(string) bool { mu.Lock(); defer mu.Unlock(); return up }
+	linkPoll = 10 * time.Millisecond
+	h := newHeadset("AA:BB:CC:DD:EE:FF", true)
+	stopHeadset(t, h)
+	waitUntil(t, func() bool { return state(h).Status == "connected" })
+
+	mu.Lock()
+	fakes[0].inbox <- nil // another device opened the channel
+	mu.Unlock()
+	waitUntil(t, func() bool { return state(h).Error == takenOver })
+	time.Sleep(2500 * time.Millisecond) // past the 2s reconnect backoff
+	if dials() != 1 {
+		t.Fatal("took the controls back while the other device holds them")
+	}
+	setUp(false)
+	waitUntil(t, func() bool { return state(h).Error == waitingForLink })
+	setUp(true)
+	waitUntil(t, func() bool { return dials() == 2 && state(h).Status == "connected" })
+}
+
+// Stop a controller and wait for its loop to exit before stubbed globals are restored.
+func stopHeadset(t *testing.T, h *Headset) {
+	t.Cleanup(func() {
+		h.disconnect()
+		waitUntil(t, func() bool { h.mu.Lock(); defer h.mu.Unlock(); return !h.running })
+	})
 }
 
 // fakeBuds plays a Galaxy Buds Core's side of the link; Read and Close come from fakeHeadset.
