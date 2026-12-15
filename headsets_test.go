@@ -198,10 +198,28 @@ func TestDesktopRetryKeepsOtherSession(t *testing.T) {
 	if a.current() != sony || b.current() != buds {
 		t.Fatal("retry replaced another connection")
 	}
+	showEQ := func() bool {
+		t.Helper()
+		var s struct {
+			ShowEQ *bool `json:"show_eq"`
+		}
+		data, err := g.snapshotJSON()
+		if err != nil || json.Unmarshal(data, &s) != nil || s.ShowEQ == nil {
+			t.Fatalf("state without show_eq: %s", data)
+		}
+		return *s.ShowEQ
+	}
+	if showEQ() {
+		t.Fatal("Home shows the equalizer by default")
+	}
 	run(cmdArgs{Action: "theme", Theme: "dark"})
+	run(cmdArgs{Action: "show_eq", On: true})
 	c := loadConfig()
-	if len(c.Addresses) != 2 || !slices.Equal(c.Sources[deskSony], []string{laptop}) || len(c.Sources[deskBuds]) != 0 || c.Theme != "dark" {
+	if len(c.Addresses) != 2 || !slices.Equal(c.Sources[deskSony], []string{laptop}) || len(c.Sources[deskBuds]) != 0 || c.Theme != "dark" || !c.ShowEQ {
 		t.Fatalf("wrong connections or leaked rules: %+v", c)
+	}
+	if !showEQ() || !makeController(c, false).showEQ {
+		t.Fatal("Show equalizer didn't apply or survive a restart")
 	}
 	g.shutdown()
 	if a.current() != nil || b.current() != nil {

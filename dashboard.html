@@ -135,7 +135,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #previewModel { display:block; margin:8px 0 12px; }
   .metric { color:var(--meta); font-size:15px; font-weight:550; gap:0; flex-wrap:wrap; }
   .metric span { gap:7px; }
-  .metric span + span { border-left:1px solid var(--line); margin-left:13px; padding-left:13px; }
+  .metric span:not([hidden]) ~ span { border-left:1px solid var(--line); margin-left:13px; padding-left:13px; }
   .metric span:first-child { color:var(--hero); }
   #help, #batteryDetail { color:var(--meta); font-size:13px; margin-top:7px; }
   .connect { position:relative; z-index:1; margin-top:24px; gap:8px; }
@@ -172,8 +172,21 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #budsPresets { margin:16px 0 auto; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
 
-  /* Multipoint */
+  /* Battery takes the equalizer's place on Home while it's hidden; the tray always shows it */
   .batt, .multi { display:none; }
+  :where(.eq[hidden]) + .batt { display:flex; flex-direction:column; } /* :where lets preview and the tray override it */
+  .num, .big { font-weight:700; letter-spacing:-.045em; line-height:1; }
+  .num small, .big small { font-weight:500; color:var(--muted); letter-spacing:0; }
+  .num { font-size:64px; margin:18px 0 16px; } .num small { font-size:24px; margin-left:2px; } .num.none { font-size:30px; }
+  .meter { height:9px; margin-top:auto; background:var(--track); border-radius:5px; overflow:hidden; }
+  .meter i { display:block; height:100%; background:var(--green); }
+  .meter.warn i { background:var(--solid); }
+  .meter.bad i { background:var(--bad); }
+  .batt .foot { padding-top:12px; font-size:13px; color:var(--muted); }
+  .batt .foot b { display:block; font-size:15px; font-weight:600; color:var(--text); }
+  .batt .foot small { display:block; margin-top:3px; }
+
+  /* Multipoint */
   .nodev .dev, .nodev .multi, .preview-only .needs-link { display:none; }
   #connectedCount { color:var(--muted); font-size:13px; border-left:1px solid var(--line); padding-left:12px; }
   .dev .row { justify-content:flex-start; }
@@ -470,7 +483,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     .connect { gap:5px; }
     .connect .pill { font-size:13px; }
     .metric { font-size:13px; }
-    .metric span + span { margin-left:8px; padding-left:8px; }
+    .metric span:not([hidden]) ~ span { margin-left:8px; padding-left:8px; }
     #ambRow { gap:8px; }
   }
   @media(max-width:854px) {
@@ -526,7 +539,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   @media(max-width:440px) {
     main { padding:10px; }
     .heroText { width:65%; }
-    .metric span + span { margin-left:6px; padding-left:6px; }
+    .metric span:not([hidden]) ~ span { margin-left:6px; padding-left:6px; }
     .metric { font-size:11px; }
     .metric span { gap:4px; }
     .mode { font-size:12px; }
@@ -571,18 +584,12 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .tray .batt { grid-area:batt; }
   .tray .multi { grid-area:multi; }
   .tray .sound { grid-area:sound; display:block; }
-  .tray .meter { background:var(--track); border-radius:5px; overflow:hidden; }
-  .tray .meter i { display:block; height:100%; background:var(--green); }
-  .tray .meter.warn i { background:var(--solid); }
-  .tray .meter.bad i { background:var(--bad); }
-  .tray .num, .tray .big { font-weight:700; letter-spacing:-.045em; line-height:1; }
-  .tray .num small, .tray .big small { font-weight:500; color:var(--muted); letter-spacing:0; }
   .tray .slots { display:grid; }
   .tray .slot { display:flex; gap:6px; align-items:center; min-width:0; border-radius:10px; background:var(--low); }
   .tray .slot span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
   .tray #ambRow { margin-top:12px; padding:0; }
   .tray #ambLevel { flex:none; order:3; }
-  .tray .charge { display:flex; align-items:center; gap:4px; }
+  .charge { display:flex; align-items:center; gap:4px; }
   .trayhead, .trayfoot { display: none; }
   body.tray { display: flex; flex-direction: column; min-height: 100vh; overflow: hidden; background: var(--sand); }
   .tray .showcase, .tray .rail, .tray .banner, .tray #unsup, .tray .eq, .tray .dev, .tray .batt .foot small { display: none !important; }
@@ -600,9 +607,9 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .tray .grid { gap: 8px; grid-template-columns: 1fr 1fr; grid-auto-rows: auto; grid-template-areas: "batt sound" "multi sound"; }
   .tray .t { border-radius: 18px; padding: 12px 13px; }
   .tray .t > h3 { font-size: 12px; letter-spacing: -.2px; }
-  .tray .num { margin-bottom: 0; font-size: 44px; margin-top: 10px; } .tray .num small { font-size: 17px; } .tray .num.none { font-size: 22px; }
+  .tray .num { margin-bottom: 0; font-size: 44px; margin-top: 10px; } .tray .num small { font-size: 17px; margin-left: 0; } .tray .num.none { font-size: 22px; }
   .tray .meter { height: 7px; margin-top: 12px; }
-  .tray .batt .foot { padding-top: 8px; font-size: 11.5px; } .tray .batt .foot b { font-size: 12px; }
+  .tray .batt .foot { padding-top: 8px; font-size: 11.5px; color: inherit; } .tray .batt .foot b { font-size: 12px; color: inherit; }
   .tray .modes { grid-template-columns: 1fr; gap: 6px; margin-top: 10px; }
   .tray .mode { font-size:12px; flex-direction:row; min-height:0; justify-content:flex-start; display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 12px; }
   .tray .mode svg { margin: 0; width: 15px; height: 15px; }
@@ -711,7 +718,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
           </select>
         </label>
         <div class="metric" id="metric" hidden>
-          <span><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h13q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2z M22 10v4 M5.5 9v6m3-6v6m3-6v6m3-6v6"/></svg><b id="batteryLevel"></b></span>
+          <span id="metricBattery"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h13q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2z M22 10v4 M5.5 9v6m3-6v6m3-6v6m3-6v6"/></svg><b id="batteryLevel"></b></span>
           <span id="codec"></span><span id="fw"></span>
         </div>
         <p id="batteryDetail"></p>
@@ -728,13 +735,6 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
       <button class="pill icon" id="spin" aria-label="Pause rotation"></button>
     </section>
 
-    <section class="t batt needs-link" aria-label="Battery">
-      <h3>Battery</h3>
-      <div class="num" id="batt">–</div>
-      <div class="meter" aria-hidden="true"><i id="meterFill"></i></div>
-      <div class="foot" id="battFoot">Waiting for the headset</div>
-    </section>
-
     <section class="t sound needs-link" aria-labelledby="soundTitle">
       <h3 id="soundTitle">Noise control</h3>
       <div class="modes" id="modes">
@@ -746,7 +746,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
       <div class="opt" id="voiceRow"><label for="voice">Focus on voice</label><input type="checkbox" class="switch" id="voice"></div>
     </section>
 
-    <section class="t eq needs-link" aria-labelledby="eqTitle">
+    <section class="t eq needs-link" aria-labelledby="eqTitle" hidden>
       <div class="row"><h3 id="eqTitle">Equalizer</h3><select id="presets" class="sony-only" aria-label="Equalizer preset"></select></div>
       <div class="bars sony-only" id="bars">
         <svg viewBox="0 0 400 100" preserveAspectRatio="none" aria-hidden="true">
@@ -760,6 +760,13 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
       </div>
       <div class="opt sony-only" id="bass"><label for="band0">Clear Bass</label><input class="slider" type="range" min="-10" max="10" value="0" id="band0"><b id="bandOut0">0</b></div>
       <div class="chips" id="budsPresets" hidden></div>
+    </section>
+
+    <section class="t batt needs-link" aria-label="Battery">
+      <h3>Battery</h3>
+      <div class="num" id="batt">–</div>
+      <div class="meter" aria-hidden="true"><i id="meterFill"></i></div>
+      <div class="foot" id="battFoot">Waiting for the headset</div>
     </section>
 
     <section class="t multi needs-link" aria-labelledby="multiTitle">
@@ -860,6 +867,15 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
               <button class="pill" data-update hidden>Update</button>
               <button class="pill" id="checkUpdate" type="button" hidden>Check now</button>
               <select id="updateChannel"><option value="stable">Stable</option><option value="preview">Preview</option></select>
+            </div>
+          </div>
+        </div>
+        <div class="prefGroup">
+          <h3>Home</h3>
+          <div class="prefCard">
+            <div class="opt" data-terms="equalizer eq bass preset sound home">
+              <label class="lbl" for="showEq">Show equalizer<small>Show the headset’s equalizer on Home.</small></label>
+              <input type="checkbox" class="switch" id="showEq">
             </div>
           </div>
         </div>
@@ -1633,6 +1649,7 @@ function render() {
   $("#connectBtn").classList.toggle("solid", !busy);
   $("#connectBtn").disabled = blocked || (!busy && !(cur && (supported(cur) || kind)));
   $("#autoRe").checked = !!S.auto_reconnect;
+  if (primary.show_eq != null) $(".eq").hidden = !($("#showEq").checked = primary.show_eq); // missing while the app is unreachable
   $("#banner").classList.toggle("show", !!S.error);
   $("#bannerText").textContent = S.error || "";
   $("#retryControl").hidden = !S.error || !selected || !retrying || blocked || !!S.remote;
@@ -1653,12 +1670,14 @@ function render() {
     : buds ? `<b>${[pct("Left", b.left), pct("Right", b.right)].filter(Boolean).join(" · ")}</b><small>${[pct("Case", b.case), b.charging && "Charging"].filter(Boolean).join(" · ")}</small>`
     : b.charging ? '<span class="charge"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>Charging</span>'
     : `<b>About ${Math.round(b.level / 100 * (RATED_HOURS[n.mode] || 35))} h left</b><small>Estimated from Sony's rating</small>`;
-  $("#metric").hidden = !on;
+  const battTile = !TRAY && $(".eq").hidden; // the Battery tile replaces the banner's battery line
+  $("#metricBattery").hidden = $("#batteryDetail").hidden = battTile;
   $("#batteryLevel").textContent = b ? b.level + "%" : "–";
   $("#codec").hidden = buds || !S.codec;
   $("#codec").textContent = S.codec || "";
   $("#fw").hidden = !S.firmware;
   $("#fw").textContent = "FW " + (S.firmware || "");
+  $("#metric").hidden = !on || [...$("#metric").children].every(x => x.hidden);
   $("#batteryDetail").textContent = !b ? "" : buds
     ? [pct("L", b.left), pct("R", b.right), pct("Case", b.case), b.charging && "Charging"].filter(Boolean).join(" · ")
     : b.charging ? "Charging" : "About " + Math.round(b.level / 100 * (RATED_HOURS[n.mode] || 35)) + " h left";
@@ -1986,7 +2005,7 @@ $("#blockedHeadsets").addEventListener("click", e => {
 
 const resetDialog = $("#resetConfirm");
 $("#prefReset").addEventListener("click", () => {
-  const defaults = ["Follow the system theme", "enable auto-reconnect"];
+  const defaults = ["Follow the system theme", "hide the equalizer", "enable auto-reconnect"];
   if (!$("#boot").closest(".opt").hidden && !$("#boot").disabled) defaults.push("disable start at sign-in");
   if (!$("#hfSetting").hidden) defaults.push("enable hands-free during Lock");
   const last = defaults.pop();
@@ -2007,6 +2026,7 @@ $("#applyReset").addEventListener("click", async () => {
     if (!S.auto_reconnect && !await api("auto_reconnect", {on:true})) return;
     if (!$("#hfSetting").hidden && !S.call_output?.enabled && !await api("hands_free", {on:true})) return;
     if (S.theme && !await api("theme", {theme:""})) return;
+    if (primary.show_eq && !await api("show_eq", {on:false})) return;
     toast("Device defaults restored");
   } finally { reset.disabled = false; }
 });
@@ -2212,6 +2232,7 @@ $("#syncCode").addEventListener("click", e => { if (e.target.readOnly) e.target.
 $("#trayRelease").addEventListener("click", () => S.call_output?.approval
   ? changeGroupCall(false) : api("hands_free", {on:false}));
 $("#autoRe").addEventListener("change", (e) => api("auto_reconnect", {on: e.target.checked}));
+$("#showEq").addEventListener("change", (e) => api("show_eq", {on: e.target.checked}));
 $("#rescan").addEventListener("click", (e) => { const b = e.currentTarget; b.classList.add("pending"); loadPaired().finally(() => b.classList.remove("pending")); });
 $("#refreshBtn").addEventListener("click", () => api("refresh").then((ok) => ok && toast("Refreshed")));
 $("#pairBtn").addEventListener("click", () => api("pairing_mode", {on: true}));

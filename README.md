@@ -30,7 +30,7 @@ Open **Settings** and choose a category in the sidebar, or from the tabs along t
 
 In **Settings → Appearance**, choose **Dune** for warm light colors, **Eclipse** for dark indigo, or **System** to follow your device. **General** also lets you start the desktop app in the background when you sign in. Opening it again brings the existing window forward instead of starting a second copy, since only one copy can hold the headset's control channel.
 
-On Sony headsets, drag the points on the **Equalizer** curve up or down, or focus a point and use the arrow keys. Adjust **Clear Bass** separately. In **Multipoint**, open a device’s **…** menu for its Bluetooth address and the available connection and pairing actions. Select **Locked** to unlock playback.
+Home hides the **Equalizer** until you turn on **Settings → General → Show equalizer**. On Sony headsets, drag the points on the **Equalizer** curve up or down, or focus a point and use the arrow keys. Adjust **Clear Bass** separately. In **Multipoint**, open a device’s **…** menu for its Bluetooth address and the available connection and pairing actions. Select **Locked** to unlock playback.
 
 On desktop, the app also puts an icon in the notification area (the menu bar on macOS). Clicking it opens quick controls: battery, noise cancelling / ambient sound, multipoint devices, **Play here**, and Quit. While the icon is there, closing the main window keeps the app running in the background; use **Quit** in the popup (or ⌘Q on macOS) to exit. On Linux the icon needs a panel that supports StatusNotifierItem (KDE, XFCE, Cinnamon, waybar, or GNOME with the AppIndicator extension, which Ubuntu ships). Without one, closing the window quits as before.
 

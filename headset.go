@@ -84,6 +84,7 @@ type Headset struct {
 	switchAt      time.Time
 	autoReconnect bool
 	theme         string // the dashboard's appearance: "" follows the OS, or "light" / "dark"
+	showEQ        bool   // Home shows the equalizer; off by default
 	enabled       bool
 	running       bool // one dial/session loop per controller
 	dialRequested bool
@@ -118,6 +119,7 @@ func makeController(c config, start bool) *Headset {
 		state:         State{Status: "disconnected"},
 		address:       address,
 		autoReconnect: c.AutoReconnect == nil || *c.AutoReconnect,
+		showEQ:        c.ShowEQ,
 		enabled:       start && address != "" && !slices.Contains(b.Headsets, address),
 		ack:           make(chan struct{}, 1), wake: make(chan struct{}, 1),
 	}
@@ -162,8 +164,9 @@ func (h *Headset) snapshotWith(others map[string]json.RawMessage, playback *play
 		Hold            string   `json:"hold,omitempty"` // name of the broadcast group holding playback
 		AutoReconnect   bool     `json:"auto_reconnect"`
 		Theme           string   `json:"theme"`
+		ShowEQ          bool     `json:"show_eq"`
 		Enabled         bool     `json:"enabled"`
-	}{syncInfo, groups, h.remote != nil, playback, others, calls, state, h.blocks.Headsets, sources, h.address, h.local, lock, h.hold.Name, h.autoReconnect, h.theme, h.enabled})
+	}{syncInfo, groups, h.remote != nil, playback, others, calls, state, h.blocks.Headsets, sources, h.address, h.local, lock, h.hold.Name, h.autoReconnect, h.theme, h.showEQ, h.enabled})
 }
 
 func (h *Headset) setTheme(t string) error {

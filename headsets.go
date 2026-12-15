@@ -228,7 +228,7 @@ func (g *headsetGroup) command(a cmdArgs) error {
 		}
 	}
 	switch a.Action {
-	case "bluetooth_sync", "mix", "playback", "connect", "disconnect", "block_headset", "block_source", "auto_reconnect", "theme", "hands_free", "group_hands_free", "broadcast", "update_channel":
+	case "bluetooth_sync", "mix", "playback", "connect", "disconnect", "block_headset", "block_source", "auto_reconnect", "theme", "show_eq", "hands_free", "group_hands_free", "broadcast", "update_channel":
 		return g.change(a)
 	}
 	h, err := g.lookup(a.Address)
@@ -335,6 +335,13 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 			}
 		}
 		g.cfg.Theme = a.Theme
+	case "show_eq":
+		for _, link := range g.all() {
+			link.mu.Lock()
+			link.showEQ = a.On
+			link.mu.Unlock()
+		}
+		g.cfg.ShowEQ = a.On
 	case "update_channel":
 		if a.Channel != "stable" && a.Channel != "preview" {
 			return errors.New("unknown update channel")

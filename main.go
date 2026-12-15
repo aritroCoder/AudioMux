@@ -90,6 +90,7 @@ type config struct {
 	Addresses     []string    `json:"addresses"`
 	AutoReconnect *bool       `json:"auto_reconnect"`
 	Theme         string      `json:"theme,omitempty"`
+	ShowEQ        bool        `json:"show_eq,omitempty"`
 	UpdateChannel string      `json:"update_channel,omitempty"`
 }
 
@@ -121,7 +122,7 @@ func loadConfig() (c config) {
 func (h *Headset) configSnapshot() config {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return config{blocks: h.blocks.normalized(), HandsFree: new(h.handsFree), Address: h.address, AutoReconnect: new(h.autoReconnect), Theme: h.theme}
+	return config{blocks: h.blocks.normalized(), HandsFree: new(h.handsFree), Address: h.address, AutoReconnect: new(h.autoReconnect), Theme: h.theme, ShowEQ: h.showEQ}
 }
 
 func saveConfig(h *Headset) error {
