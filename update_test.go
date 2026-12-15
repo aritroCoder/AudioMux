@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -101,6 +102,27 @@ func TestUpdateCheckAndChannel(t *testing.T) {
 
 	version = "dev"
 	check(updateInfo{Version: "dev", Channel: "preview"})
+}
+
+func TestUpdateCheckReportsRateLimit(t *testing.T) {
+	oldVersion, oldAPI := version, releasesAPI
+	version = "1.0.0"
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Reset", "1797347408")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	releasesAPI = gh.URL
+	t.Cleanup(func() {
+		gh.Close()
+		version, releasesAPI = oldVersion, oldAPI
+		releaseCache.list, releaseCache.next, releaseCache.err = nil, time.Time{}, nil
+	})
+
+	got := checkUpdate("stable", true)
+	if !strings.Contains(got.Error, "limit") || got.RetryAt != 1797347408000 {
+		t.Fatalf("got %+v", got)
+	}
 }
 
 func TestDownloadUpdateChecksDigest(t *testing.T) {

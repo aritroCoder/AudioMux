@@ -2327,12 +2327,14 @@ async function loadUpdate(check) {
   renderUpdate();
 }
 function renderUpdate() {
-  const {version, channel, latest, error} = update;
+  const {version, channel, latest, error, retry_at} = update;
   $("#updateChannel").value = channel || "stable";
   $("#aboutVersion").textContent = version === "dev" ? "Development build" : version ? "Version " + version : "";
+  const retry = retry_at > Date.now() ? ` Try again after ${new Date(retry_at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"})}.` : "";
   $("#updateStatus").textContent = version === "dev" ? "Development build. Updates aren’t checked."
     : latest ? `Version ${latest} is available. You have ${version}.`
-    : error || `AudioMux ${version} is up to date.`;
+    : error ? error + retry
+    : `AudioMux ${version} is up to date.`;
   for (const b of $$("[data-update]")) b.hidden = !latest;
   $("#checkUpdate").hidden = !version || version === "dev" || !!latest;
   $("#updateVersion").textContent = latest || "";

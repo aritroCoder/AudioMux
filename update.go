@@ -41,7 +41,13 @@ type updateInfo struct {
 	Channel string `json:"channel"`          // "stable", or "preview" to include prereleases
 	Latest  string `json:"latest,omitempty"` // a newer release on the channel
 	Error   string `json:"error,omitempty"`
+	RetryAt int64  `json:"retry_at,omitempty"` // Unix milliseconds when GitHub accepts checks again
 }
+
+// rateLimitError is GitHub refusing checks until reset, once this network's hourly quota is used up.
+type rateLimitError struct{ reset time.Time }
+
+func (e rateLimitError) Error() string { return "GitHub's rate limit was reached" }
 
 // Unauthenticated GitHub API calls are limited to 60 an hour per IP address, shared by every app on it.
 var releaseCache struct {
@@ -92,6 +98,10 @@ func fetchReleases() ([]release, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		reset, _ := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64)
+		return nil, rateLimitError{time.Unix(reset, 0)}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GitHub answered %s", resp.Status)
 	}
@@ -119,6 +129,9 @@ func checkUpdate(channel string, force bool) updateInfo {
 	list, err := releases(force)
 	if tag := newestRelease(list, channel == "preview"); tag != "" && compareVersions(tag[1:], version) > 0 {
 		info.Latest = tag[1:]
+	} else if limit, ok := errors.AsType[rateLimitError](err); ok {
+		info.Error = "Couldn't check for updates: GitHub's hourly limit for your network was reached."
+		info.RetryAt = limit.reset.UnixMilli()
 	} else if err != nil {
 		info.Error = "Couldn't check for updates."
 	}
