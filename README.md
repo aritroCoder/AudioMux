@@ -15,10 +15,10 @@ Pair the headset in your system's Bluetooth settings first, then download the pa
 
 | Device | Package | How |
 | --- | --- | --- |
-| Windows | `audiomux-Setup-0.0.1-x64.exe` (`-arm64` for ARM PCs) | Run it. Installs for your user only (no admin prompt), adds Start menu and desktop shortcuts. Uninstall from Settings → Apps. |
-| Mac with Apple silicon | `audiomux-0.0.1-macos-arm64.dmg` (`-x64` for Intel; or the `.zip`) | Open it and drag **AudioMux** to Applications. |
-| Android 8.0+ (ARM64 phones and x86_64 devices) | `audiomux-0.0.1-android.apk` | Download the APK, allow installation from your browser or file manager, then open **AudioMux** and allow **Nearby devices**. |
-| Linux (Debian/Ubuntu) | `audiomux_0.0.1_amd64.deb` (`_arm64`) | `sudo apt install ./audiomux_0.0.1_amd64.deb`, then open **AudioMux** from your app menu. |
+| Windows | `audiomux-Setup-0.0.2-x64.exe` (`-arm64` for ARM PCs) | Run it. Installs for your user only (no admin prompt), adds Start menu and desktop shortcuts. Uninstall from Settings → Apps. |
+| Mac with Apple silicon | `audiomux-0.0.2-macos-arm64.dmg` (`-x64` for Intel; or the `.zip`) | Open it and drag **AudioMux** to Applications. |
+| Android 8.0+ (ARM64 phones and x86_64 devices) | `audiomux-0.0.2-android.apk` | Download the APK, allow installation from your browser or file manager, then open **AudioMux** and allow **Nearby devices**. |
+| Linux (Debian/Ubuntu) | `audiomux_0.0.2_amd64.deb` (`_arm64`) | `sudo apt install ./audiomux_0.0.2_amd64.deb`, then open **AudioMux** from your app menu. |
 
 Open the app, pick the headset in the sidebar and press **Connect**. The sidebar decides what's supported from the control services each device advertises (the service list your OS cached when you paired it), never from its name, which anyone can change. Galaxy Buds are also checked by model number once connected. The main dashboard shows a rotating 3D illustration of the selected headset, even offline. Drag to turn it or press pause. If no supported headset is paired, choose a model from the preview menu. The illustrations represent device families and may differ in finish and detail. Rotation starts paused if your system requests reduced motion.
 
@@ -155,7 +155,7 @@ node scripts/test-mixer.cjs  # Dashboard interactions, requires Playwright with 
 ./build.sh      # writes the Windows installers, Mac zips and Linux .debs to dist/
 ```
 
-For Android, install Java 17, Gradle 8.13, and the Android SDK (`platforms;android-36`, `build-tools;35.0.0`, `ndk;28.2.13676358`), set `ANDROID_HOME`, and run `sh android/build.sh` on Linux. This builds the Go backend as ARM64 and x86_64 JNI libraries and packages them with Android’s WebView and Bluetooth APIs into `dist/audiomux-0.0.1-android.apk`. Local builds without `ANDROID_KEYSTORE` use a debug key. Publishing requires GitHub Actions secrets `ANDROID_KEYSTORE_B64` (a base64-encoded keystore with alias `audiomux`) and `ANDROID_KEYSTORE_PASSWORD`; CI refuses to publish a debug-signed APK. Keep the keystore backed up: installed copies require the same key for updates.
+For Android, install Java 17, Gradle 8.13, and the Android SDK (`platforms;android-36`, `build-tools;35.0.0`, `ndk;28.2.13676358`), set `ANDROID_HOME`, and run `sh android/build.sh` on Linux. This builds the Go backend as ARM64 and x86_64 JNI libraries and packages them with Android’s WebView and Bluetooth APIs into `dist/audiomux-0.0.2-android.apk`. Local builds without `ANDROID_KEYSTORE` use a debug key. Publishing requires GitHub Actions secrets `ANDROID_KEYSTORE_B64` (a base64-encoded keystore with alias `audiomux`) and `ANDROID_KEYSTORE_PASSWORD`; CI refuses to publish a debug-signed APK. Keep the keystore backed up: installed copies require the same key for updates.
 
 CI (`.github/workflows/build.yml`) builds Android independently, checks lint, APK signing and 16 KB alignment, then runs an emulator smoke test covering JNI, authenticated API access, the dashboard, settings, and app lifecycle. It also runs `build.sh` on Linux, then tests the packages on Windows (install, upgrade, launch, uninstall) and macOS (signature, launch, plus the `.dmg`s). A push to `main` republishes the **Latest build** prerelease; pushing a `v*` tag whose version matches `VERSION` in `build.sh` (e.g. `v1.0.0-rc.1`) publishes that release.
 
