@@ -41,7 +41,7 @@ jobs:
             sudo tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/rcodesign'
       - run: ./build.sh
       - uses: actions/upload-artifact@v4
-        with: { name: dist, path: dist, if-no-files-found: error }
+        with: { name: dist, path: dist, if-no-files-found: error, retention-days: 3 }
       - name: Install the .deb (its Depends must resolve) and smoke-test the installed app
         run: |
           sudo apt-get install -y ./dist/audiomux_*_amd64.deb
@@ -49,7 +49,7 @@ jobs:
           curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8765/api/state
           kill $!
       - uses: actions/upload-artifact@v4
-        with: { name: release-linux, path: 'dist/*.deb', if-no-files-found: error }
+        with: { name: release-linux, path: 'dist/*.deb', if-no-files-found: error, retention-days: 3 }
 
   windows:
     needs: linux
@@ -90,7 +90,7 @@ jobs:
           if (Test-Path $key) { throw "Uninstall left its Settings > Apps entry behind" }
           "Installer passed: install, upgrade, launch, and uninstall."
       - uses: actions/upload-artifact@v4
-        with: { name: release-windows, path: 'dist/*.exe', if-no-files-found: error }
+        with: { name: release-windows, path: 'dist/*.exe', if-no-files-found: error, retention-days: 3 }
 
   macos:
     needs: linux
@@ -121,6 +121,7 @@ jobs:
             dist/*.dmg
             dist/*.zip
           if-no-files-found: error
+          retention-days: 3
 
   android:
     runs-on: ubuntu-24.04
@@ -164,7 +165,7 @@ jobs:
           disable-animations: true
           script: sh android/smoke-test.sh
       - uses: actions/upload-artifact@v4
-        with: { name: release-android, path: 'dist/*.apk', if-no-files-found: error }
+        with: { name: release-android, path: 'dist/*.apk', if-no-files-found: error, retention-days: 3 }
 
   release:
     # runs even when Windows or macOS failed, so the platforms that passed still get published
@@ -203,3 +204,13 @@ jobs:
             gh release create "$tag" audiomux* --title "$title" --target "${{ github.sha }}" $flags \
               --notes "Built from ${{ github.sha }}. The Windows installer is unsigned (SmartScreen: More info → Run anyway); the Mac app is ad-hoc signed, not notarized (see the README's platform notes)."
           fi
+      - name: Keep only the two newest stable and the two newest prerelease (-suffix) releases
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |   # tags stay, so history keeps its version markers; only the releases and their files go
+          gh release list --limit 1000 --exclude-drafts --json tagName,publishedAt --jq '
+            [.[] | select(.tagName != "latest")] | group_by(.tagName | test("-"))[]
+            | sort_by(.publishedAt) | reverse | .[2:][].tagName' |
+          while read -r tag; do echo "Deleting release $tag"; gh release delete "$tag" --yes; done
