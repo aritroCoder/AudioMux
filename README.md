@@ -40,7 +40,7 @@ Use **Settings → Bluetooth sync** when AudioMux is installed on more than one 
 
 1. Choose a Windows, macOS or Linux computer to host the group. Pair each other computer or Android phone with it in the system Bluetooth settings. Keep the host running and in Bluetooth range.
 2. On the host, select **Create group**, then **Show code**. On each other device, enter that private code and select **Join group**. Android stays in the group after you leave the app (see [Platform notes](#platform-notes)).
-3. Select the same headset and press **Connect** in each app that should share it. AudioMux matches Bluetooth addresses automatically. The host can relay controls for two members even if it doesn't use their headset itself.
+3. Optionally, select the same headset and press **Connect** in each app that should share it. The group works without shared headsets. AudioMux matches Bluetooth addresses automatically. The host can relay controls for two members even if it doesn't use their headset itself.
 4. Look for **Synced** on a headset controlled by another member. Use **Disconnect** to stop participating for that headset here. **Leave group** removes this installation. **End group** on the host revokes the code for everyone.
 
 When the group is online, updated apps take turns opening each headset’s control channel. If an attempt fails, another member can try while the first waits. Once one member connects, the others use that connection. Different headsets can connect in parallel. A joining device waits briefly at startup for its group before trying independently if the host is unavailable.

@@ -1294,7 +1294,7 @@ function renderSync() {
     : host ? "Group ready. Share the private code with your other devices."
     : "Connecting over Bluetooth… Keep the group computer nearby and the app open.";
   $("#syncHelp").hidden = active && !!group.common;
-  $("#syncHelp").textContent = active ? "Keep the group computer nearby. Select Connect for the same headset in each app." : "Choose a computer to host the group. Pair your other devices with it in Bluetooth settings, create the group there, and enter its code in AudioMux on each of them.";
+  $("#syncHelp").textContent = active ? "Keep the group computer nearby. Shared headsets are optional: a headset connected in more than one app syncs automatically." : "Choose a computer to host the group. Pair your other devices with it in Bluetooth settings, create the group there, and enter its code in AudioMux on each of them.";
   $("#syncTrust").hidden = active && !host;
   code.hidden = active && !showGroupCode;
   if (host && showGroupCode) code.value = group.code;

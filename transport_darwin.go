@@ -27,6 +27,8 @@ var (
 	drainMain     uintptr
 	delegateClass objc.Class
 	macLinks      sync.Map // delegate ID -> *macLink
+	macPages      sync.Map // address -> chan int32 for a pending baseband connection
+	pageDelegate  objc.ID  // main thread only, never released
 )
 
 func init() {
@@ -68,6 +70,12 @@ func init() {
 		{Cmd: sel("rfcommChannelClosed:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if l := linkFor(self); l != nil {
 				l.deliver(nil, true)
+			}
+		}},
+		{Cmd: sel("connectionComplete:status:"), Fn: func(_ objc.ID, _ objc.SEL, dev objc.ID, status int32) {
+			addr := strings.ToUpper(strings.ReplaceAll(goString(dev.Send(sel("addressString"))), "-", ":"))
+			if done, ok := macPages.LoadAndDelete(addr); ok {
+				done.(chan int32) <- status
 			}
 		}},
 	})
@@ -241,7 +249,53 @@ func (l *macLink) Close() error {
 	return nil
 }
 
+// IOBluetooth silently drops an RFCOMM open to a device without an ACL link.
+// macOS keeps headsets connected for audio, but not a group computer.
+func page(address string) error {
+	done := make(chan int32, 1)
+	var err error
+	if e := onMain(func() {
+		dev := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("deviceWithAddressString:"), nsString(strings.ReplaceAll(address, ":", "-")))
+		if dev == 0 {
+			err = errors.New("group computer is not paired with this Mac")
+			return
+		}
+		if objc.Send[bool](dev, sel("isConnected")) {
+			done <- 0
+			return
+		}
+		if pageDelegate == 0 {
+			pageDelegate = objc.ID(delegateClass).Send(sel("new"))
+		}
+		macPages.Store(address, done)
+		if st := objc.Send[int32](dev, sel("openConnection:"), pageDelegate); st != 0 {
+			macPages.Delete(address)
+			err = fmt.Errorf("could not reach the group computer (0x%x)", uint32(st))
+		}
+	}); e != nil {
+		return e
+	}
+	if err != nil {
+		return err
+	}
+	select {
+	case status := <-done:
+		if status != 0 {
+			return fmt.Errorf("group computer did not answer (0x%x)", uint32(status))
+		}
+		return nil
+	case <-time.After(20 * time.Second):
+		macPages.CompareAndDelete(address, done)
+		return errors.New("group computer did not answer")
+	}
+}
+
 func dial(address string, uuid [16]byte) (io.ReadWriteCloser, error) {
+	if uuid == syncUUID {
+		if err := page(address); err != nil {
+			return nil, err
+		}
+	}
 	l := &macLink{opened: make(chan int32, 1), signal: make(chan struct{}, 1)}
 	var err error
 	if e := onMain(func() { err = l.open(address, uuid) }); e != nil {
@@ -250,22 +304,29 @@ func dial(address string, uuid [16]byte) (io.ReadWriteCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+	peer, service := "headset", "control connection"
+	if uuid == syncUUID {
+		peer, service = "group computer", "AudioMux connection"
+	}
 	select {
 	case status := <-l.opened:
 		if status != 0 {
 			l.Close()
-			return nil, fmt.Errorf("headset refused the control connection (0x%x)", uint32(status))
+			return nil, fmt.Errorf("%s refused the %s (0x%x)", peer, service, uint32(status))
 		}
 		return l, nil
 	case <-time.After(20 * time.Second):
 		l.Close()
-		return nil, errors.New("headset did not accept the control connection")
+		return nil, fmt.Errorf("%s did not accept the %s", peer, service)
 	}
 }
 
 func (l *macLink) open(address string, uuid [16]byte) error {
 	dev := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("deviceWithAddressString:"), nsString(strings.ReplaceAll(address, ":", "-")))
 	if dev == 0 {
+		if uuid == syncUUID {
+			return errors.New("group computer is not paired with this Mac")
+		}
 		return errors.New("headset is not paired with this Mac")
 	}
 	record := serviceRecord(dev, uuid)
