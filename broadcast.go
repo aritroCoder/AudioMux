@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"runtime"
@@ -43,6 +44,10 @@ type groupMember struct {
 	Platform string         `json:"platform"`
 	Capture  bool           `json:"capture,omitempty"` // a capture source is configured
 	Devices  []memberDevice `json:"devices,omitempty"`
+	// Group audio between computers. Older members omit these.
+	Audio  int               `json:"audio,omitempty"`  // plays audio streamed from another member
+	Stream []string          `json:"stream,omitempty"` // LAN endpoints serving this member's group
+	Links  map[string]string `json:"links,omitempty"`  // group ID -> "lan" or "bluetooth" while receiving
 }
 
 // What one member knows about an audio device.
@@ -82,11 +87,14 @@ var listPaired = pairedDevices
 type groupState struct {
 	run sync.Mutex // one reconciliation at a time
 
-	mu   sync.Mutex
-	self groupMember
-	view *broadcastView
+	mu        sync.Mutex
+	self      groupMember
+	view      *broadcastView
+	receivers map[string]*audioReceiver // group ID -> stream from another member, replaced under edit
+	serving   string                    // the group this computer streams to other members
 
 	// Protected by headsetGroup.edit.
+	server    *audioServer
 	members   []groupMember
 	seen      map[string]time.Time // group ID -> last time its source was reachable
 	addresses map[string]string    // member ID -> last known Bluetooth address
@@ -172,8 +180,18 @@ func (p broadcastPlan) validate() error {
 // Reports arrive from other members. Bound everything the dashboard renders.
 func (m *groupMember) valid() bool {
 	if !validID(m.ID) || !validLabel(m.Name, 64) || m.Address != "" && !validMAC(m.Address) ||
-		!validID(m.Platform) || len(m.Devices) > maxMemberDevices {
+		!validID(m.Platform) || len(m.Devices) > maxMemberDevices || m.Audio < 0 || m.Audio > 1 || len(m.Stream) > 4 || len(m.Links) > maxGroups {
 		return false
+	}
+	for _, addr := range m.Stream {
+		if !validStream(addr) {
+			return false
+		}
+	}
+	for id, link := range m.Links {
+		if !validID(id) || link != "lan" && link != "bluetooth" {
+			return false
+		}
 	}
 	for _, d := range m.Devices {
 		if !validMAC(d.Address) || !validLabel(d.Name, 64) || d.Kind != "" && d.Kind != "sony" && d.Kind != "galaxy" ||
@@ -279,6 +297,22 @@ func (g *headsetGroup) memberReport() groupMember {
 	if !validMAC(m.Address) {
 		m.Address = ""
 	}
+	if g.playback.backend != nil {
+		m.Audio = 1
+	}
+	if gs.server != nil {
+		m.Stream = lanAddresses(gs.server.port) // networks change while a group plays
+	}
+	gs.mu.Lock()
+	for id, rc := range gs.receivers {
+		if link := rc.in.transport(); link != "" {
+			if m.Links == nil {
+				m.Links = map[string]string{}
+			}
+			m.Links[id] = link
+		}
+	}
+	gs.mu.Unlock()
 	devices := map[string]*memberDevice{}
 	for _, p := range gs.paired {
 		addr := strings.ToUpper(p.Address)
@@ -432,6 +466,11 @@ func (g *headsetGroup) reconcileGroups() {
 	view := &broadcastView{Self: self.ID, Version: plan.Version, Editable: editable, Problem: problem, Members: members, Groups: []groupStatus{}}
 	holds, live := map[string]groupHold{}, map[string]bool{}
 	var mine *broadcastGroup
+	var local []routeTarget
+	remote := map[string][]routeTarget{}
+	g.mu.RLock()
+	owners := maps.Clone(g.byAddress)
+	g.mu.RUnlock()
 	for i, gr := range plan.Groups {
 		_, up := online[gr.Source]
 		if up {
@@ -449,9 +488,21 @@ func (g *headsetGroup) reconcileGroups() {
 		if !on {
 			continue
 		}
+		// Without a stream, the source's own output is all a device can play.
+		streams := up && online[gr.Source].Capture && online[gr.Source].Audio > 0
 		for _, d := range gr.Devices {
-			holds[d] = groupHold{ID: gr.ID, Name: gr.Name, Target: gs.addresses[gr.Source], Exclusive: gr.Exclusive}
+			by := gr.Source
+			if streams {
+				by = carrier(gr.Source, d, members)
+			}
+			// Hold the device on the computer that plays it.
+			holds[d] = groupHold{ID: gr.ID, Name: gr.Name, Target: cmp.Or(gs.addresses[by], gs.addresses[gr.Source]), Exclusive: gr.Exclusive}
 			live[d] = true
+			if by == self.ID && gr.Source == self.ID {
+				local = append(local, routeTarget{d, owners[d]})
+			} else if by == self.ID {
+				remote[gr.ID] = append(remote[gr.ID], routeTarget{d, owners[d]})
+			}
 		}
 		if gr.Source == self.ID {
 			mine = &plan.Groups[i]
@@ -469,20 +520,121 @@ func (g *headsetGroup) reconcileGroups() {
 		h.mu.Unlock()
 		h.holdForGroup(holds[addr])
 	}
+	serve := ""
 	if mine != nil && g.cfg.Playback != "" {
-		targets := make([]routeTarget, 0, len(mine.Devices))
-		g.mu.RLock()
-		for _, d := range mine.Devices {
-			targets = append(targets, routeTarget{d, g.byAddress[d]})
+		g.steer(g.cfg.Playback, local)
+		if len(local) < len(mine.Devices) {
+			serve = mine.ID
 		}
-		g.mu.RUnlock()
-		g.steer(g.cfg.Playback, targets)
 	} else {
 		g.steer("", nil)
 	}
+	g.stream(serve, remote, plan, online)
 	gs.mu.Lock()
 	gs.view = view
 	gs.mu.Unlock()
+}
+
+// Each device plays from one computer: the source when the device is
+// connected to it, otherwise the desktop member with the lowest ID that has
+// it connected. Every member computes the same answer from the same reports.
+func carrier(source, addr string, members []groupMember) string {
+	best := ""
+	for _, m := range members {
+		if !slices.ContainsFunc(m.Devices, func(d memberDevice) bool { return d.Address == addr && d.Connected }) {
+			continue
+		}
+		if m.ID == source {
+			return source
+		}
+		if m.Audio > 0 && m.Address != "" && (best == "" || m.ID < best) {
+			best = m.ID
+		}
+	}
+	return cmp.Or(best, source)
+}
+
+// Serve this computer's group to other members, and receive the groups whose
+// devices this computer carries. Caller holds edit.
+func (g *headsetGroup) stream(serve string, remote map[string][]routeTarget, plan broadcastPlan, online map[string]groupMember) {
+	gs := &g.groups
+	g.mu.RLock()
+	s := g.syncing
+	g.mu.RUnlock()
+	if s == nil || g.playback.backend == nil {
+		serve, remote = "", nil
+	}
+	if gs.server != nil && (serve == "" || gs.server.code != s.code) {
+		gs.server.stop()
+		gs.server = nil
+	}
+	if serve != "" && gs.server == nil {
+		// A listener that can't start leaves the Bluetooth fallback.
+		gs.server, _ = startAudioServer(s.code, serve, &g.playback.hub)
+	}
+	if gs.server != nil {
+		gs.server.group.Store(serve)
+	}
+	gs.mu.Lock()
+	gs.serving = serve
+	old := gs.receivers
+	gs.receivers = map[string]*audioReceiver{}
+	specs := map[string]receiveSpec{}
+	for _, gr := range plan.Groups {
+		id, targets := gr.ID, remote[gr.ID]
+		if len(targets) == 0 {
+			continue
+		}
+		addrs := online[gr.Source].Stream
+		rc := old[id]
+		if rc == nil || rc.code != s.code || rc.source != gr.Source {
+			rc = startAudioReceiver(s.code, id, addrs)
+			rc.source = gr.Source
+		} else {
+			rc.setAddresses(addrs)
+		}
+		gs.receivers[id] = rc
+		specs[id] = receiveSpec{&rc.in, targets}
+	}
+	gs.mu.Unlock()
+	g.receive(specs)
+	for id, rc := range old {
+		if gs.receivers[id] != rc {
+			rc.stop()
+		}
+	}
+}
+
+func (g *headsetGroup) stopStreams() { g.stream("", nil, broadcastPlan{}, nil) }
+
+// Groups this computer receives while their LAN stream is down.
+func (g *headsetGroup) bluetoothListens() []string {
+	gs := &g.groups
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	var out []string
+	for id, rc := range gs.receivers {
+		if !rc.in.lan.Load() {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (g *headsetGroup) servingGroup() string {
+	g.groups.mu.Lock()
+	defer g.groups.mu.Unlock()
+	return g.groups.serving
+}
+
+func (g *headsetGroup) deliverAudio(group, source string, pkt []byte) {
+	g.groups.mu.Lock()
+	rc := g.groups.receivers[group]
+	g.groups.mu.Unlock()
+	if rc != nil && rc.source == source {
+		rc.in.push(pkt, "bluetooth")
+	}
 }
 
 // Open the control link of each lockable headset this computer is connected

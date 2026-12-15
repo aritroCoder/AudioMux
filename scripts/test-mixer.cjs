@@ -175,7 +175,7 @@ async function run() {
     await page.waitForSelector("#joinSync");
     state.bluetooth_sync.can_host = false;
     await page.evaluate(() => poll());
-    assert.equal(await page.isVisible("#hostSync"), false);
+    await page.waitForSelector("#hostSync", { state: "hidden" });
     await page.fill("#syncCode", groupCode);
     await page.click('[data-page="blocked"]');
     await page.click('[data-page="sync"]');
@@ -241,6 +241,13 @@ async function run() {
     await page.click('[data-add="' + speaker + '"]');
     await page.waitForFunction(() => primary.broadcast.groups[0].devices.length === 3);
     assert.match(await page.locator('[data-device="' + speaker + '"] small').first().textContent(), /On Studio Mac · Connect it to this computer/);
+    // A newer Studio Mac carries the speaker and plays this computer's stream.
+    const studioMember = broadcast.members[1];
+    Object.assign(studioMember, { audio: 1, links: { g1: "lan" } });
+    studioMember.devices[0].route = "Routed";
+    await page.waitForFunction(a => document.querySelector('[data-device="' + a + '"] small')?.textContent.includes("via Studio Mac · LAN"), speaker);
+    for (const key of ["audio", "links"]) delete studioMember[key];
+    delete studioMember.devices[0].route;
     await page.click("#newGroup");
     assert.deepEqual(await page.locator("#groupSource option").allTextContents(), ["Studio Mac"]);
     assert.equal(await page.isDisabled('#groupDevices input[value="' + sony + '"]'), true);
@@ -261,7 +268,7 @@ async function run() {
     await page.click('#paired .pick[data-addr="' + sony + '"]');
     await page.waitForSelector("#routeBanner");
     assert.match(await page.textContent("#routeSummary"), /Broadcasting “Desk”/);
-    assert.match(await page.textContent("#policy"), /Held by the broadcast group “Desk”/);
+    await page.waitForFunction(() => document.querySelector("#policy").textContent.includes("Held by the broadcast group “Desk”"));
     assert.equal(await page.locator('#devices [data-act="play_here"], #devices [data-act="lock"]').count(), 0);
     await page.click("#devices [data-groups]");
     await page.waitForSelector("#groupsView");

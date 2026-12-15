@@ -191,8 +191,8 @@ func TestBluetoothSyncAuthenticationAndBounds(t *testing.T) {
 			t.Fatal("authentication stalled")
 		}
 	}
-	for _, n := range []uint32{0, maxSyncFrame + 1, 1 << 31} {
-		if _, err := readSyncFrame(bytes.NewReader(binary.BigEndian.AppendUint32(nil, n))); err == nil || errors.Is(err, io.EOF) {
+	for _, n := range []uint32{0, maxSyncFrame + 1, 1 << 31, 1<<31 | maxAudioPacket + 129} {
+		if _, _, err := readSyncFrame(bytes.NewReader(binary.BigEndian.AppendUint32(nil, n))); err == nil || errors.Is(err, io.EOF) {
 			t.Fatal("missing frame size guard")
 		}
 	}

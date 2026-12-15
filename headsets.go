@@ -90,6 +90,7 @@ func desktopHeadsets(c config) *headsetGroup {
 	}
 	g.cfg.Mix, g.playback.mix = c.Mix, c.Mix
 	g.playback.changed = make(chan struct{}, 1)
+	g.playback.hub.changed = g.playback.changed
 	if legacy {
 		writeConfig(g.cfg)
 	}

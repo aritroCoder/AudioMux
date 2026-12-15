@@ -1116,7 +1116,8 @@ const myGroup = () => G()?.groups.find(g => g.source === G().self);
 let mixLayout = "";
 function renderMix(p) {
   const m = p.mix || {}, mine = myGroup();
-  const members = [...new Set([...(mine?.devices || []), ...Object.keys(m.devices || {})])].sort();
+  // Includes devices this computer carries for another member's group.
+  const members = [...new Set([...(mine?.devices || []), ...Object.keys(m.devices || {}), ...Object.keys(p.outputs || {})])].sort();
   $("#mixEmpty").hidden = !!members.length;
   const layout = JSON.stringify(members.map(a => [a, deviceName(a)]));
   if (mixLayout !== layout) {
@@ -1269,9 +1270,18 @@ function deviceState(d, g, M) {
   if (!g.active) return {line: where.length ? "idle" : "gone", text: "Group off · " + on};
   const src = M.members.get(g.source), from = M.nameOf(g.source);
   if (!g.online) return {line: "gone", text: cap(from) + " is offline"};
-  const route = d.route[g.source];
-  if (route === "Routed" || route === "Direct") return {line: "use", text: "Playing from " + from};
-  if (d.lock && src?.address && same(d.lock, src.address)) return {line: "use", text: "Locked to " + from};
+  // Another member carries the device when the source isn't connected to it.
+  const playing = r => r === "Routed" || r === "Direct";
+  const carried = Object.entries(d.route).find(([id, r]) => id !== g.source && playing(r));
+  if (playing(d.route[g.source])) return {line: "use", text: "Playing from " + from};
+  if (carried) {
+    const link = M.members.get(carried[0])?.links?.[g.id];
+    return {line: "use", text: "Playing from " + from + " via " + M.nameOf(carried[0]) + (link ? " · " + (link === "lan" ? "LAN" : "Bluetooth") : "")};
+  }
+  const holder = d.lock && [...M.members.values()].find(m => m.address && same(d.lock, m.address));
+  if (holder) return {line: "use", text: "Locked to " + M.nameOf(holder.id) + (holder.id === g.source ? "" : " for " + from)};
+  const route = d.route[g.source], waiting = Object.entries(d.route).find(([id]) => id !== g.source);
+  if (waiting && !d.on.includes(g.source)) return {line: "idle", text: cap(M.nameOf(waiting[0])) + " · " + waiting[1]};
   if (d.on.includes(g.source)) return {line: "idle", text: route && route !== "Standby" ? route
     : src?.capture ? "Connected · Waiting for audio" : "Connected · No capture source"};
   if (where.length) return {line: "idle", text: on + (d.kind === "sony" ? " · Switching to " : " · Connect it to ") + from};

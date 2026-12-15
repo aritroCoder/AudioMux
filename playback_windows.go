@@ -36,7 +36,7 @@ func (windowsPlayback) output(address string) (string, error) {
 	return stereo, nil
 }
 
-func (windowsPlayback) init() (func(), error) {
+func (windowsPlayback) init(bool) (func(), error) {
 	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && err != syscall.Errno(1) {
 		return nil, err
 	}

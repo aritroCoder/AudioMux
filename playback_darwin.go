@@ -144,7 +144,7 @@ func (macPlayback) output(address string) (string, error) {
 	}
 	return out[0].ID, nil
 }
-func (macPlayback) init() (func(), error) { return func() {}, loadCoreAudio() }
+func (macPlayback) init(bool) (func(), error) { return func() {}, loadCoreAudio() }
 func (macPlayback) capture(id string) (captureStream, error) {
 	list, err := macAudioDevices("")
 	if err != nil {

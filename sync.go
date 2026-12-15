@@ -47,7 +47,13 @@ type syncGroup struct {
 	common               int
 	relays               map[string]*syncPeer // elected controllers, protected by owner.edit
 	started              time.Time
-	turns                map[string]dialTurn // outstanding grants, protected by owner.edit
+	turns                map[string]dialTurn      // outstanding grants, protected by owner.edit
+	listeners            map[*syncPeer]*groupFeed // our group's audio over Bluetooth, protected by owner.edit
+}
+
+type groupFeed struct {
+	group string
+	sub   *audioSub
 }
 
 type sharedState struct {
@@ -206,6 +212,8 @@ func (g *headsetGroup) stopSync() {
 		return
 	}
 	s.cancel()
+	s.feed(nil, "")
+	g.stopStreams()
 	for _, h := range g.all() {
 		h.mu.Lock()
 		h.coordinated = false
@@ -383,7 +391,20 @@ func (s *syncGroup) reconcile() {
 		}
 	}
 	outgoing := make(map[*syncPeer]syncFrame)
+	listen, serving := g.bluetoothListens(), g.servingGroup()
+	var feeds []*syncPeer
 	s.mu.Lock()
+	if s.host {
+		for _, p := range s.peers {
+			if p.ctx.Err() == nil && p.hears {
+				for _, id := range p.listen {
+					if !slices.Contains(listen, id) {
+						listen = append(listen, id)
+					}
+				}
+			}
+		}
+	}
 	var members []groupMember
 	if s.host && self.ID != "" {
 		members = append(members, self)
@@ -400,7 +421,10 @@ func (s *syncGroup) reconcile() {
 		}
 		out := make(map[string]*sharedState)
 		turns := make(map[string]string)
-		frame := syncFrame{Inventory: true, Devices: out, Locks: make(map[string]lockSignal), Coordinated: true, Turns: turns}
+		frame := syncFrame{Inventory: true, Devices: out, Locks: make(map[string]lockSignal), Coordinated: true, Turns: turns, Audio: 1, Listen: listen}
+		if serving != "" && p.hears && slices.Contains(p.listen, serving) {
+			feeds = append(feeds, p)
+		}
 		if s.host {
 			frame.Members, frame.Plan = members, plan
 		} else if self.ID != "" {
@@ -444,6 +468,7 @@ func (s *syncGroup) reconcile() {
 		}
 	}
 	s.mu.Unlock()
+	s.feed(feeds, serving)
 	s.relays = make(map[string]*syncPeer)
 	next := make(map[string]dialTurn)
 	common := 0
@@ -593,6 +618,46 @@ func (h *Headset) follow(r *remoteControl, local string, resume bool) {
 	h.local = local
 	if h.running {
 		poke(h.wake)
+	}
+}
+
+// Stream our group's capture to the peers that asked for it. A client
+// streams to the host, which relays to other clients. Caller holds owner.edit.
+func (s *syncGroup) feed(peers []*syncPeer, group string) {
+	hub, member := &s.owner.playback.hub, s.owner.cfg.Member
+	for p, f := range s.listeners {
+		if f.group != group || !slices.Contains(peers, p) {
+			hub.unsubscribe(f.sub)
+			delete(s.listeners, p)
+		}
+	}
+	for _, p := range peers {
+		if s.listeners[p] != nil {
+			continue
+		}
+		if s.listeners == nil {
+			s.listeners = map[*syncPeer]*groupFeed{}
+		}
+		s.listeners[p] = &groupFeed{group, hub.subscribe(codecADPCM, func(pkt []byte) { p.sendAudio(audioFrame(group, member, pkt)) })}
+	}
+}
+
+func (s *syncGroup) relayAudio(from *syncPeer, data []byte) {
+	group, source, pkt, ok := parseAudioFrame(data)
+	if !ok {
+		return
+	}
+	s.owner.deliverAudio(group, source, pkt)
+	if !s.host {
+		return
+	}
+	frame := audioFrame(group, source, pkt)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.peers {
+		if p != from && p.ctx.Err() == nil && p.hears && slices.Contains(p.listen, group) {
+			p.sendAudio(frame)
+		}
 	}
 }
 

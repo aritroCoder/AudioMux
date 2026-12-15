@@ -20,7 +20,7 @@ func TestPlaybackIsolatedServer(t *testing.T) {
 		t.Skip("requires private audio server")
 	}
 	backend := linuxPlayback{}
-	stop, err := backend.init()
+	stop, err := backend.init(true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestPlaybackIsolatedMoveApp(t *testing.T) {
 		t.Skip("requires private audio server")
 	}
 	b := linuxPlayback{}
-	stop, err := b.init()
+	stop, err := b.init(true)
 	if err != nil {
 		t.Fatal(err)
 	}

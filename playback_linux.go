@@ -76,9 +76,9 @@ func (linuxPlayback) output(address string) (string, error) {
 	return "", errors.New("Waiting for Bluetooth stereo output")
 }
 
-func (linuxPlayback) init() (func(), error) {
-	if err := loadPulse(); err != nil {
-		return nil, err
+func (linuxPlayback) init(capture bool) (func(), error) {
+	if err := loadPulse(); err != nil || !capture {
+		return func() {}, err
 	}
 	sinks, err := pulseSinks()
 	if err != nil {

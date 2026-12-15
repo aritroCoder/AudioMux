@@ -78,7 +78,7 @@ func (g *headsetGroup) setMix(a cmdArgs) error {
 	r.mu.Lock()
 	r.mix = *m
 	r.mu.Unlock()
-	poke(r.changed)
+	r.pokeAll()
 	return nil
 }
 

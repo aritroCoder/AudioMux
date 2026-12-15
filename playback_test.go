@@ -17,7 +17,7 @@ type testMix struct {
 func (*testMix) devices() ([]playbackDevice, error) {
 	return []playbackDevice{{"virtual", "Cable"}, {"sony", "Headphones"}}, nil
 }
-func (*testMix) init() (func(), error) { return func() {}, nil }
+func (*testMix) init(bool) (func(), error) { return func() {}, nil }
 func (*testMix) output(address string) (string, error) {
 	if address == deskSony {
 		return "sony", nil
@@ -139,6 +139,20 @@ func TestPlaybackDirectSourceNoFeedback(t *testing.T) {
 	st := s.reconcile(targets(a, b))
 	if st.Outputs[deskSony] != "Direct" || m.outputs["sony"] != nil || m.outputs["buds"] == nil {
 		t.Fatal("feedback path", st)
+	}
+}
+
+// A carried device that is also this computer's capture source would feed
+// another group's audio into our own broadcast.
+func TestReceivedAudioSkipsCaptureEndpoint(t *testing.T) {
+	m := &testMix{}
+	in := &netInput{}
+	in.push(encodePCM16(sine(10), 48000), "lan")
+	s := playbackSession{backend: m, source: "sony", remote: in, sinks: map[string]*playbackSink{}}
+	defer s.close()
+	st := s.reconcile(targets(testPlayer(deskSony), testPlayer(deskBuds)))
+	if m.outputs["sony"] != nil || st.Outputs[deskSony] == "Routed" || st.Outputs[deskBuds] != "Routed" {
+		t.Fatal("received audio reached the capture endpoint", st)
 	}
 }
 

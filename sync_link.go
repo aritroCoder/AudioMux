@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
@@ -58,6 +59,10 @@ type syncFrame struct {
 	Member  *groupMember   `json:"member,omitempty"`
 	Members []groupMember  `json:"members,omitempty"`
 	Plan    *broadcastPlan `json:"plan,omitempty"`
+	// Peers that accept audio frames list the groups they want over
+	// Bluetooth. The host lists what it and its other clients want.
+	Audio  int      `json:"audio,omitempty"`
+	Listen []string `json:"listen,omitempty"`
 	// An empty inventory must invalidate all previously received state.
 	Inventory bool     `json:"inventory,omitempty"`
 	Command   *cmdArgs `json:"command,omitempty"`
@@ -71,6 +76,7 @@ type syncPeer struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	out     chan syncFrame
+	audio   chan []byte // dropped when full, unlike sync frames
 	serial  sync.Mutex
 	next    uint64
 	replies chan syncFrame
@@ -85,6 +91,15 @@ type syncPeer struct {
 	member      *groupMember
 	members     []groupMember
 	plan        *broadcastPlan
+	hears       bool // accepts audio frames
+	listen      []string
+}
+
+func (p *syncPeer) sendAudio(frame []byte) {
+	select {
+	case p.audio <- frame:
+	default:
+	}
 }
 
 func (p *syncPeer) request(a cmdArgs) error {
@@ -169,7 +184,8 @@ func (p *syncPeer) receive(f syncFrame) bool {
 		s := p.group
 		// Each side accepts only what its role expects.
 		if s.host && (f.Members != nil || f.Plan != nil) || !s.host && f.Member != nil ||
-			f.Member != nil && !f.Member.valid() || len(f.Members) > maxMembers || f.Plan != nil && f.Plan.validate() != nil {
+			f.Member != nil && !f.Member.valid() || len(f.Members) > maxMembers || f.Plan != nil && f.Plan.validate() != nil ||
+			len(f.Listen) > maxGroups || slices.ContainsFunc(f.Listen, func(id string) bool { return !validID(id) }) {
 			return false
 		}
 		for i := range f.Members {
@@ -182,22 +198,28 @@ func (p *syncPeer) receive(f syncFrame) bool {
 		p.locks, p.refreshed = f.Locks, time.Now()
 		p.turns, p.coordinated, p.received = f.Turns, f.Coordinated, true
 		p.member, p.members, p.plan = f.Member, f.Members, f.Plan
+		p.hears, p.listen = f.Audio > 0, f.Listen
 		s.mu.Unlock()
 	}
 	return true
 }
 
-func readSyncFrame(r io.Reader) (f syncFrame, err error) {
+// readSyncFrame returns either a JSON frame or a raw audio frame.
+func readSyncFrame(r io.Reader) (f syncFrame, audio []byte, err error) {
 	var size [4]byte
 	if _, err = io.ReadFull(r, size[:]); err != nil {
 		return
 	}
 	n := binary.BigEndian.Uint32(size[:])
-	if n == 0 || n > maxSyncFrame {
-		return f, errors.New("invalid sync frame size")
+	isAudio := n&audioFrameFlag != 0
+	n &^= audioFrameFlag
+	if n == 0 || n > maxSyncFrame || isAudio && n > maxAudioPacket+128 {
+		return f, nil, errors.New("invalid sync frame size")
 	}
 	data := make([]byte, n)
-	if _, err = io.ReadFull(r, data); err == nil {
+	if _, err = io.ReadFull(r, data); err == nil && isAudio {
+		audio = data
+	} else if err == nil {
 		err = json.Unmarshal(data, &f)
 	}
 	return
@@ -214,6 +236,11 @@ func (p *syncPeer) writeLoop(w io.Writer) {
 		select {
 		case <-p.ctx.Done():
 			return
+		case frame := <-p.audio:
+			if _, err := w.Write(frame); err != nil {
+				return
+			}
+			continue
 		case f = <-p.out:
 		case <-tick.C: // heartbeat
 		}
@@ -301,7 +328,8 @@ func (s *syncGroup) serve(raw io.ReadWriteCloser) error {
 	if err = conn.HandshakeContext(ctx); err != nil {
 		return errors.New("Bluetooth authentication failed. Check the group code")
 	}
-	p := &syncPeer{group: s, ctx: ctx, cancel: cancel, out: make(chan syncFrame, 12), replies: make(chan syncFrame, 1), busy: make(chan struct{}, 1)}
+	p := &syncPeer{group: s, ctx: ctx, cancel: cancel, out: make(chan syncFrame, 12), audio: make(chan []byte, 32),
+		replies: make(chan syncFrame, 1), busy: make(chan struct{}, 1)}
 	s.mu.Lock()
 	s.peers = append(s.peers, p)
 	s.problem = ""
@@ -310,8 +338,13 @@ func (s *syncGroup) serve(raw io.ReadWriteCloser) error {
 	go p.writeLoop(conn)
 	for {
 		timer.Reset(syncTimeout)
-		f, err := readSyncFrame(conn)
-		if err != nil || ctx.Err() != nil || !p.receive(f) {
+		f, audio, err := readSyncFrame(conn)
+		if err != nil || ctx.Err() != nil {
+			return errSyncLost
+		}
+		if audio != nil {
+			s.relayAudio(p, audio)
+		} else if !p.receive(f) {
 			return errSyncLost
 		}
 	}
