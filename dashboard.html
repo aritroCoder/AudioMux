@@ -661,7 +661,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   </aside>
   <aside id="updateBanner" role="status" hidden>
     <p><b>AudioMux <span id="updateVersion"></span> is available</b><span id="updateNote"></span></p>
-    <a class="pill sm solid" data-update>Download</a>
+    <button class="pill sm solid" data-update>Update</button>
     <button class="pill sm" id="dismissUpdate">Later</button>
   </aside>
   <section id="groupsView" hidden aria-labelledby="groupsTitle">
@@ -857,7 +857,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             </div>
             <div class="opt" data-terms="update upgrade version release download preview stable channel check">
               <label class="lbl" for="updateChannel">Updates<small id="updateStatus">Checking for updates…</small></label>
-              <a class="pill" data-update hidden>Download</a>
+              <button class="pill" data-update hidden>Update</button>
               <button class="pill" id="checkUpdate" type="button" hidden>Check now</button>
               <select id="updateChannel"><option value="stable">Stable</option><option value="preview">Preview</option></select>
             </div>
@@ -2283,24 +2283,28 @@ async function loadUpdate(check) {
   renderUpdate();
 }
 function renderUpdate() {
-  const {version, channel, latest, url, error} = update;
+  const {version, channel, latest, error} = update;
   $("#updateChannel").value = channel || "stable";
   $("#updateStatus").textContent = version === "dev" ? "Development build. Updates aren’t checked."
     : latest ? `Version ${latest} is available. You have ${version}.`
     : error || `AudioMux ${version} is up to date.`;
-  for (const a of $$("[data-update]")) {
-    a.href = url || "";
-    a.hidden = !latest;
-  }
+  for (const b of $$("[data-update]")) b.hidden = !latest;
   $("#checkUpdate").hidden = !version || version === "dev" || !!latest;
   $("#updateVersion").textContent = latest || "";
   $("#updateNote").textContent = latest?.includes("-") ? "Preview release. You have " + version + "." : "You have " + version + ".";
   $("#updateBanner").hidden = TRAY || !latest || latest === dismissedUpdate;
 }
-document.addEventListener("click", e => {
-  if (!e.target.closest("[data-update]") || !$("#androidOutput").hidden) return; // Android opens release links itself
-  e.preventDefault();
-  api("open_update");
+document.addEventListener("click", async e => {
+  if (!e.target.closest("[data-update]")) return;
+  const buttons = $$("[data-update]");
+  for (const b of buttons) b.disabled = true;
+  $("#updateStatus").textContent = "Downloading the update…";
+  toast("Downloading AudioMux " + update.latest + "…");
+  const ok = await api("install_update");
+  if (ok && window.AudioMuxAndroid) AudioMuxAndroid.install(); // Android asks the user to confirm
+  else if (ok) return toast("Installing the update. AudioMux will reopen in a moment.");
+  for (const b of buttons) b.disabled = false;
+  renderUpdate();
 });
 $("#checkUpdate").addEventListener("click", async e => {
   const b = e.currentTarget;

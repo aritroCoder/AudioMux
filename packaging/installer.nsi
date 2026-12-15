@@ -3,6 +3,7 @@
 ; build.sh passes VERSION, EXE (the built app), ICON and OUT.
 Unicode true
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
 
 !define APP "AudioMux"
 !define ID "audiomux" ; folders and the Run value; the app's appID, kept so upgrades land on existing installs
@@ -52,6 +53,11 @@ Section
   WriteRegStr HKCU "${UNINST}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST}" "NoRepair" 1
+  ${GetParameters} $R0 ; the app's own updates pass /S /relaunch to reopen it afterwards
+  ClearErrors
+  ${GetOptions} $R0 "/relaunch" $R1
+  IfErrors +2
+  Exec '"$INSTDIR\${ID}.exe"'
 SectionEnd
 
 Section "Uninstall"

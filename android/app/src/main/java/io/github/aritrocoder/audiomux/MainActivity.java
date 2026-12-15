@@ -3,8 +3,10 @@ package io.github.aritrocoder.audiomux;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -31,9 +33,15 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Locale;
 
 public final class MainActivity extends Activity {
+    private static final String INSTALL_STATUS = "io.github.aritrocoder.audiomux.INSTALL_STATUS";
     private WebView web;
     private boolean started;
     private String origin;
@@ -196,6 +204,7 @@ public final class MainActivity extends Activity {
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface public void dark(boolean dark) { runOnUiThread(() -> paintBars(dark)); }
             @JavascriptInterface public void back(boolean step) { runOnUiThread(() -> setBackStep(step)); }
+            @JavascriptInterface public void install() { runOnUiThread(() -> installUpdate()); }
         }, "AudioMuxAndroid");
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
@@ -211,14 +220,6 @@ public final class MainActivity extends Activity {
                 Uri target = request.getUrl();
                 if (request.isForMainFrame() && request.hasGesture() && "audiomux://media-output".equals(target.toString())) {
                     chooseOutput();
-                    return true;
-                }
-                if (request.isForMainFrame() && request.hasGesture() && target.toString().startsWith("https://github.com/aritroCoder/AudioMux/releases/tag/")) {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, target));
-                    } catch (ActivityNotFoundException ignored) {
-                        // No browser is installed.
-                    }
                     return true;
                 }
                 return !"http".equals(target.getScheme()) || !"127.0.0.1".equals(target.getHost()) || target.getPort() != address.getPort();
@@ -247,6 +248,45 @@ public final class MainActivity extends Activity {
         started = true;
         setContentView(web);
         web.loadUrl(url);
+    }
+
+    // Go has downloaded the APK and checked it against the release's digest. Android's installer
+    // asks the user to confirm, and to allow installs from AudioMux the first time.
+    private void installUpdate() {
+        File[] apks = new File(getFilesDir(), "audiomux-update").listFiles((dir, name) -> name.endsWith(".apk"));
+        if (apks == null || apks.length == 0) return;
+        PackageInstaller installer = getPackageManager().getPackageInstaller();
+        try {
+            int id = installer.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+            try (PackageInstaller.Session session = installer.openSession(id)) {
+                try (InputStream in = new FileInputStream(apks[0]); OutputStream out = session.openWrite("update.apk", 0, apks[0].length())) {
+                    byte[] buffer = new byte[65536];
+                    for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
+                    session.fsync(out);
+                }
+                Intent status = new Intent(this, MainActivity.class).setAction(INSTALL_STATUS).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int mutable = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0; // the installer adds its result
+                session.commit(PendingIntent.getActivity(this, 0, status, PendingIntent.FLAG_UPDATE_CURRENT | mutable).getIntentSender());
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.w("AudioMux", "Couldn't start the update", e);
+            updateFailed();
+        }
+    }
+
+    private void updateFailed() {
+        if (web != null) web.evaluateJavascript("toast('The update wasn’t installed.', true)", null);
+    }
+
+    @SuppressWarnings("deprecation") // getParcelableExtra(String, Class) needs Android 13
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!INSTALL_STATUS.equals(intent.getAction())) return;
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) startActivity(confirm);
+        } else if (status != PackageInstaller.STATUS_SUCCESS) updateFailed();
     }
 
     @Override public void onResume() {

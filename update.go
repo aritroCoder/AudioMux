@@ -2,10 +2,17 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,15 +24,12 @@ import (
 // Untagged builds stay "dev" and don't check for updates.
 var version = "dev"
 
-const releasesPage = "https://github.com/aritroCoder/AudioMux/releases/tag/"
-
 var releasesAPI = "https://api.github.com/repos/aritroCoder/AudioMux/releases?per_page=50"
 
 type updateInfo struct {
 	Version string `json:"version"`
 	Channel string `json:"channel"`          // "stable", or "preview" to include prereleases
 	Latest  string `json:"latest,omitempty"` // a newer release on the channel
-	URL     string `json:"url,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
@@ -38,8 +42,15 @@ var releaseCache struct {
 }
 
 type release struct {
-	Tag        string `json:"tag_name"`
-	Prerelease bool   `json:"prerelease"`
+	Tag        string  `json:"tag_name"`
+	Prerelease bool    `json:"prerelease"`
+	Assets     []asset `json:"assets"`
+}
+
+type asset struct {
+	Name   string `json:"name"`
+	URL    string `json:"browser_download_url"`
+	Digest string `json:"digest"` // "sha256:<hex>"
 }
 
 // force skips the cache, for the user's own "Check now".
@@ -97,7 +108,7 @@ func checkUpdate(channel string, force bool) updateInfo {
 	}
 	list, err := releases(force)
 	if tag := newestRelease(list, channel == "preview"); tag != "" && compareVersions(tag[1:], version) > 0 {
-		info.Latest, info.URL = tag[1:], releasesPage+tag
+		info.Latest = tag[1:]
 	} else if err != nil {
 		info.Error = "Couldn't check for updates."
 	}
@@ -168,11 +179,101 @@ func (g *headsetGroup) updateInfo(force bool) updateInfo {
 	return checkUpdate(channel, force)
 }
 
-func (g *headsetGroup) openUpdate() error {
+var installing sync.Mutex
+
+// installUpdate downloads this platform's package from the newest release and installs it.
+// Desktop apps then quit and reopen as the new version; Android asks Java to show its installer.
+func (g *headsetGroup) installUpdate() error {
+	if !installing.TryLock() {
+		return errors.New("the update is already downloading")
+	}
+	defer installing.Unlock()
 	info := g.updateInfo(false)
-	if info.URL == "" {
+	if info.Latest == "" {
 		return errors.New("no update is available")
 	}
-	openBrowser(info.URL)
+	path, err := downloadUpdate("v" + info.Latest)
+	if err != nil {
+		return err
+	}
+	restart, err := applyUpdate(path)
+	if err != nil || restart == nil {
+		return err
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond) // let the dashboard hear that the update started
+		prepareShutdown()
+		if err := restart(); err != nil {
+			log.Print("couldn't reopen after the update: ", err)
+		}
+		os.Exit(0)
+	}()
 	return nil
+}
+
+// updateAsset is the end of this platform's package name; build.sh names the packages.
+func updateAsset() string {
+	arch := runtime.GOARCH
+	if arch == "amd64" {
+		arch = "x64"
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return "-" + arch + ".exe"
+	case "darwin":
+		return "-macos-" + arch + ".zip"
+	case "android":
+		return "-android.apk"
+	}
+	return "_" + runtime.GOARCH + ".deb"
+}
+
+// downloadUpdate saves the release's package for this platform, checked against GitHub's digest.
+func downloadUpdate(tag string) (string, error) {
+	list, _ := releases(false)
+	i := slices.IndexFunc(list, func(r release) bool { return r.Tag == tag })
+	if i < 0 {
+		return "", errors.New("couldn't find the update; check for updates again")
+	}
+	assets := list[i].Assets
+	j := slices.IndexFunc(assets, func(a asset) bool { return strings.HasSuffix(a.Name, updateAsset()) })
+	if j < 0 {
+		return "", errors.New("this release has no package for your device")
+	}
+	a := assets[j]
+	want, ok := strings.CutPrefix(a.Digest, "sha256:")
+	if !ok {
+		return "", errors.New("this release's package has no checksum")
+	}
+	dir := filepath.Join(cmp.Or(configDir, os.TempDir()), appID+"-update")
+	os.RemoveAll(dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	resp, err := (&http.Client{Timeout: 10 * time.Minute}).Get(a.URL)
+	if err != nil {
+		return "", fmt.Errorf("couldn't download the update: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("couldn't download the update: GitHub answered %s", resp.Status)
+	}
+	path := filepath.Join(dir, filepath.Base(a.Name))
+	f, err := os.Create(path)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.New()
+	_, err = io.Copy(io.MultiWriter(f, sum), resp.Body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return "", fmt.Errorf("couldn't download the update: %w", err)
+	}
+	if hex.EncodeToString(sum.Sum(nil)) != want {
+		os.Remove(path)
+		return "", errors.New("the downloaded update was damaged; try again")
+	}
+	return path, nil
 }

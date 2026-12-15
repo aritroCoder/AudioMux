@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,14 +30,14 @@ func TestCompareVersions(t *testing.T) {
 }
 
 func TestNewestReleasePerChannel(t *testing.T) {
-	list := []release{{"latest", true}, {"v1.2.0", true}, {"v1.1.0-rc.1", true}, {"v1.0.0", false}, {"v1.0.0-rc.1", true}, {"nightly-2", false}, {"v0.9.0", false}}
+	list := []release{{"latest", true, nil}, {"v1.2.0", true, nil}, {"v1.1.0-rc.1", true, nil}, {"v1.0.0", false, nil}, {"v1.0.0-rc.1", true, nil}, {"nightly-2", false, nil}, {"v0.9.0", false, nil}}
 	if got := newestRelease(list, false); got != "v1.0.0" {
 		t.Errorf("stable channel picked %q", got)
 	}
 	if got := newestRelease(list, true); got != "v1.2.0" {
 		t.Errorf("preview channel picked %q", got)
 	}
-	if got := newestRelease([]release{{"latest", true}}, true); got != "" {
+	if got := newestRelease([]release{{"latest", true, nil}}, true); got != "" {
 		t.Errorf("picked the rolling build %q", got)
 	}
 }
@@ -83,7 +86,7 @@ func TestUpdateCheckAndChannel(t *testing.T) {
 	if post(cmdArgs{Action: "update_channel", Channel: "preview"}) != 200 {
 		t.Fatal("couldn't choose the preview channel")
 	}
-	check(updateInfo{Version: "1.0.0", Channel: "preview", Latest: "1.1.0-rc.1", URL: releasesPage + "v1.1.0-rc.1"})
+	check(updateInfo{Version: "1.0.0", Channel: "preview", Latest: "1.1.0-rc.1"})
 	if calls.Load() != 1 {
 		t.Fatalf("asked GitHub %d times, want 1 cached answer", calls.Load())
 	}
@@ -98,6 +101,39 @@ func TestUpdateCheckAndChannel(t *testing.T) {
 
 	version = "dev"
 	check(updateInfo{Version: "dev", Channel: "preview"})
+}
+
+func TestDownloadUpdateChecksDigest(t *testing.T) {
+	oldDir, oldAPI := configDir, releasesAPI
+	configDir = t.TempDir()
+	pkg := []byte("new build")
+	sum := sha256.Sum256(pkg)
+	digest := "sha256:" + hex.EncodeToString(sum[:])
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pkg" {
+			w.Write(pkg)
+			return
+		}
+		json.NewEncoder(w).Encode([]release{
+			{Tag: "v1.1.0", Assets: []asset{{Name: "audiomux-other.bin", URL: srv.URL + "/wrong"}, {Name: "audiomux-1.1.0" + updateAsset(), URL: srv.URL + "/pkg", Digest: digest}}},
+			{Tag: "v1.2.0", Assets: []asset{{Name: "audiomux-1.2.0" + updateAsset(), URL: srv.URL + "/pkg", Digest: "sha256:00"}}},
+		})
+	}))
+	releasesAPI = srv.URL
+	releaseCache.next = time.Time{}
+	t.Cleanup(func() {
+		srv.Close()
+		configDir, releasesAPI, releaseCache.list, releaseCache.next = oldDir, oldAPI, nil, time.Time{}
+	})
+
+	path, err := downloadUpdate("v1.1.0")
+	if got, _ := os.ReadFile(path); err != nil || !bytes.Equal(got, pkg) {
+		t.Fatalf("downloaded %q, %v", got, err)
+	}
+	if _, err := downloadUpdate("v1.2.0"); err == nil {
+		t.Fatal("installed a package that didn't match its digest")
+	}
 }
 
 func TestPrereleaseBuildsDefaultToPreview(t *testing.T) {

@@ -309,8 +309,8 @@ func (g *headsetGroup) handler() http.Handler {
 				}
 			case "start_on_boot":
 				err = setStartOnBoot(a.On)
-			case "open_update":
-				err = g.openUpdate()
+			case "install_update":
+				err = g.installUpdate()
 			case "show", "hide", "quit":
 				select {
 				case uiActions <- a.Action:
