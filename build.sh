@@ -8,7 +8,7 @@
 # without it the app is a "dev" build that doesn't check for updates.
 set -e
 cd "$(dirname "$0")"
-VERSION=1.0.0
+VERSION=0.0.1
 APP_VERSION=${RELEASE_TAG#v}
 
 rm -rf dist rsrc_windows_*.syso && mkdir -p dist/stage
