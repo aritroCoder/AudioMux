@@ -65,7 +65,7 @@ type syncGroup struct {
 	listeners            map[*syncPeer]*groupFeed // our group's audio over Bluetooth, protected by owner.edit
 }
 
-const standInNotice = "The group host is offline. Broadcast groups can be edited when it's back."
+const standInNotice = "The group host is offline. Broadcast subgroups can be edited when it's back."
 
 var (
 	dialGroup, listenGroup = dial, listenSync
@@ -150,6 +150,7 @@ func parseSyncCode(code string) (string, error) {
 func (g *headsetGroup) syncStatus() syncStatus {
 	v := syncStatus{CanHost: runtime.GOOS != "android"}
 	if s := g.syncing; s != nil {
+		self := g.groupSelf().ID
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		v.Mode, v.StandIn = "join", s.standIn
@@ -157,9 +158,27 @@ func (g *headsetGroup) syncStatus() syncStatus {
 			v.Mode = "host"
 			v.Code = s.code
 		}
-		v.Count, v.Common, v.Problem = len(s.peers), s.common, cmp.Or(s.problem, s.outdated())
+		v.Count, v.Common, v.Problem = s.others(self), s.common, cmp.Or(s.problem, s.outdated())
 	}
 	return v
+}
+
+// The other members in the group. A member links only to the host, which
+// lists everyone it reaches. Caller holds s.mu.
+func (s *syncGroup) others(self string) int {
+	n := len(s.peers)
+	for _, p := range s.peers {
+		listed := 0
+		for _, m := range p.members {
+			if m.ID != self {
+				listed++
+			}
+		}
+		if p.ctx.Err() == nil {
+			n = max(n, listed)
+		}
+	}
+	return n
 }
 
 // Caller holds s.mu.
@@ -372,6 +391,10 @@ func (g *headsetGroup) stopSync() {
 	s.cancel()
 	s.feed(nil, "")
 	g.stopStreams()
+	// Before turns end, or a follower could take the controls from their holder.
+	for addr := range g.groups.mirrors {
+		g.releaseAuto(addr)
+	}
 	for _, h := range g.all() {
 		h.mu.Lock()
 		h.coordinated = false
@@ -487,6 +510,13 @@ func (h *Headset) grant(token string) {
 		h.ticket = channelInUse
 		poke(h.wake)
 	}
+}
+
+// Following another member, or holding or opening the control link.
+func (h *Headset) engaged() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.remote != nil || h.link != nil || h.ticket == channelInUse
 }
 
 // Compare group-specific IDs before sending details. A headset unique to

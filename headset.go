@@ -196,7 +196,7 @@ func (h *Headset) setTheme(t string) error {
 func (h *Headset) setLock(mac string) error { return h.applyLock(mac, false, rand.Text()) }
 
 func (v groupHold) refuse() error {
-	return fmt.Errorf("broadcast group “%s” holds this headset. Deactivate the group to change playback", v.Name)
+	return fmt.Errorf("broadcast subgroup “%s” holds this headset. Deactivate the subgroup to change playback", v.Name)
 }
 
 func (h *Headset) holdForGroup(v groupHold) {

@@ -36,28 +36,28 @@ On desktop, the app also puts an icon in the notification area (the menu bar on 
 
 ### Bluetooth sync
 
-Use **Settings → Bluetooth sync** when AudioMux is installed on more than one device and those copies should stay in sync. Sync is optional. It uses a direct Bluetooth Classic connection between apps and works without Wi-Fi, an internet connection or an account. The apps exchange status, commands and [broadcast groups](#broadcast-groups). Group audio can also travel between computers, as described under [Audio between computers](#audio-between-computers).
+Use **Settings → Bluetooth sync** when AudioMux is installed on more than one device and those copies should stay in sync. Sync is optional. It uses a direct Bluetooth Classic connection between apps and works without Wi-Fi, an internet connection or an account. The apps exchange status, commands and [broadcast subgroups](#broadcast-subgroups). Group audio can also travel between computers, as described under [Audio between computers](#audio-between-computers).
 
 1. Choose a Windows, macOS or Linux computer to host the group. Pair each other computer or Android phone with it in the system Bluetooth settings. Keep the host running and in Bluetooth range.
 2. On the host, select **Create group**, then **Show code**. On each other device, enter that private code and select **Join group**. Android stays in the group after you leave the app (see [Platform notes](#platform-notes)).
-3. Optionally, select the same headset and press **Connect** in each app that should share it. The group works without shared headsets. AudioMux matches Bluetooth addresses automatically. The host can relay controls for two members even if it doesn't use their headset itself.
-4. Look for **Synced** on a headset controlled by another member. Use **Disconnect** to stop participating for that headset here. **Leave group** removes this installation. **End group** on the host revokes the code for everyone.
+3. A headset that one member controls syncs automatically to every other member that has it paired, even if that member has no Bluetooth connection to it. Press **Connect** to control a headset that no member controls yet. The group works without shared headsets. AudioMux matches Bluetooth addresses automatically. The host can relay controls for two members even if it doesn't use their headset itself.
+4. Look for **Synced** on a headset controlled by another member. A paired headset that is connected only to other members shows **In use elsewhere** until one of them controls it. Use **Disconnect** to stop participating for that headset here until no member controls it. **Leave group** removes this installation. **End group** on the host revokes the code for everyone.
 
 When the group is online, updated apps take turns opening each headset’s control channel. If an attempt fails, another member can try while the first waits. Once one member connects, the others use that connection. Different headsets can connect in parallel. A joining device waits briefly at startup for its group before trying independently if the host is unavailable.
 
 **Bluetooth connected but controls unavailable on Windows?** The headset can accept audio while refusing control requests. AudioMux retries automatically when auto-reconnect is on. Select **Retry now** to skip the wait. An app outside the group, such as Sony Sound Connect, may keep a control session open. AudioMux cannot force that app to release it. Close the other app and retry. If controls still fail, turn the headset off and back on.
 
-**Trust the group members.** The code is a reusable group key saved in local app settings. Anyone with it in Bluetooth range may be able to join. End the group and create a new one if the code is exposed. The host relays shared headset details, including Sony's paired sources. The current controller's source blocks replace the other participants' saved blocks for that headset, including when the list is empty. Those changes remain after leaving. Each member also shares its device name and the names and addresses of its paired audio devices, for the Groups map. Joining replaces this device's broadcast groups with the host's. Leaving keeps only the groups this computer plays.
+**Trust the group members.** The code is a reusable group key saved in local app settings. Anyone with it in Bluetooth range may be able to join. End the group and create a new one if the code is exposed. The host relays shared headset details, including Sony's paired sources. The current controller's source blocks replace the other participants' saved blocks for that headset, including when the list is empty. Those changes remain after leaving. Each member also shares its device name and the names and addresses of its paired audio devices, for the Groups map. Joining replaces this device's broadcast subgroups with the host's. Leaving keeps only the subgroups this computer plays.
 
 - **Shared controls** include battery, codec, noise control and EQ where supported. For Sony, members can also switch playback, connect or disconnect sources, lock media and edit source blocks. A group lock requires approval on the playing computer before it can start hands-free audio. Power off, pairing mode and forgetting a source require the controlling app.
 - **Local choices** include blocking a headset, auto-reconnect, appearance, hands-free settings, the capture source and device levels.
 - **If a connection drops**, AudioMux clears the mirrored state. With auto-reconnect enabled it tries to control the headset directly. Locks belong to a live headset session and do not transfer. The group reconnects automatically when the host is reachable again. If multiple members have a direct control link, the host wins, followed by the earliest linked member.
 
-### Broadcast groups
+### Broadcast subgroups
 
 Select **Groups** in the sidebar to see every computer in your [Bluetooth group](#bluetooth-sync), the audio devices each one has paired, and how they connect. A device paired with several members appears once. Without sync, the map shows this computer only.
 
-A broadcast group plays one computer's audio on a set of audio devices. Select **New group**, or **+** on a computer or device, then name the group, choose the computer it **Plays from** and check its devices. A device can be paired with any member, not only the source. Each computer can play one group and each device can belong to one group. Create as many groups as you need, and turn each one on or off with its switch.
+A broadcast subgroup plays one computer's audio on a set of audio devices. Subgroups live inside your Bluetooth group, so they are named differently from it. Select **New subgroup**, or **+** on a computer or device, then name the subgroup, choose the computer it **Plays from** and check its devices. A device can be paired with any member, not only the source. Each computer can play one subgroup and each device can belong to one subgroup. Create as many subgroups as you need, and turn each one on or off with its switch.
 
 | Link | Meaning |
 | --- | --- |
@@ -83,7 +83,7 @@ A device doesn't need to be connected to the source. If the source is connected 
 
 #### Capturing the source's audio
 
-To send one computer's audio to several devices at once, choose a **Sound output to copy** under **Settings → Playback → Audio source for groups** on that computer. AudioMux copies it only while that computer's group is active. **Stop** in the banner or tray turns the group off. Sound sent to the selected output can include notifications, meetings and other apps. AudioMux processes the stereo samples locally and saves no audio. Without an audio source chosen, locked Sony headsets still play the computer's own output.
+To send one computer's audio to several devices at once, choose a **Sound output to copy** under **Settings → Playback → Audio source for subgroups** on that computer. AudioMux copies it only while that computer's group is active. **Stop** in the banner or tray turns the group off. Sound sent to the selected output can include notifications, meetings and other apps. AudioMux processes the stereo samples locally and saves no audio. Without an audio source chosen, locked Sony headsets still play the computer's own output.
 
 **For private listening use a virtual output.** A physical device chosen as the source still receives sound directly from the OS, regardless of the group, playback lock, volume or mute. AudioMux labels it **Direct** and prevents a second copy from feeding back into it. **Routed** means AudioMux opened a stream to that device. A headset locked to another source is excluded from forwarding. Headsets stay registered in system settings so the audio service can reopen their outputs.
 
@@ -166,7 +166,7 @@ Installed apps then show it: the dashboard checks GitHub's releases API at most 
 | `protocol.go` | Sony frame format, commands, and parsing of replies |
 | `buds.go` | The same for Galaxy Buds, plus their session start-up |
 | `headsets.go` | Desktop controller registry, saved connections and per-headset commands |
-| `broadcast.go` | Broadcast group plans, member reports, group holds and the source grace period |
+| `broadcast.go` | Broadcast subgroup plans, member reports, group holds and the source grace period |
 | `playback*.go` | Capture and per-device routing, and WASAPI, Core Audio and PipeWire-Pulse adapters |
 | `stream.go` | Group audio between computers: codecs, LAN TLS streams, Bluetooth audio frames and resampling |
 | `mixer.go` | Per-device gain, delay, clock drift compensation and saved routing choices |
@@ -185,7 +185,7 @@ Installed apps then show it: the dashboard checks GitHub's releases API at most 
 ## Status
 
 - **Bluetooth sync** has automated tests with three app instances, simulated headset links, and a private D-Bus session for Linux profile registration. Physical Bluetooth connections between apps have not been tested yet.
-- **Broadcast groups** have automated tests for plan rules, Sony holds, exclusive mode, edits through the host and the grace period, using simulated headsets and links. Audio between computers is tested with simulated audio devices: codecs, LAN streaming over loopback, Bluetooth relay through the host and carrier selection. None of this has been run on real hardware.
+- **Broadcast subgroups** have automated tests for plan rules, Sony holds, exclusive mode, edits through the host and the grace period, using simulated headsets and links. Audio between computers is tested with simulated audio devices: codecs, LAN streaming over loopback, Bluetooth relay through the host and carrier selection. None of this has been run on real hardware.
 - **Windows:** tested end to end against a real WH-CH720N (firmware 1.1.4), including the installer, the native window and the single-instance check. Status, battery, codec, firmware, noise control, EQ and the paired-device list all work.
 - **Galaxy Buds:** tested on Windows against a real Buds Core (firmware R410XXU0AYI2): connection, model, firmware, battery, noise modes and EQ presets work. Other Buds models follow GalaxyBudsClient's layouts and haven't been run against hardware.
 - **Android:** builds the shared Go protocol engine and native Bluetooth bridge. CI checks launch and API behavior on an emulator; physical headset connections have not been verified on Android.

@@ -99,6 +99,7 @@ type groupState struct {
 	seen      map[string]time.Time // group ID -> last time its source was reachable
 	addresses map[string]string    // member ID -> last known Bluetooth address
 	auto      map[string]bool      // control links opened only for a group
+	mirrors   map[string]bool      // auto links opened to follow another member's control link
 	declined  map[string]bool      // auto links the user disconnected
 
 	// Owned by the reconciler.
@@ -146,18 +147,18 @@ func (p broadcastPlan) clone() broadcastPlan {
 
 func (p broadcastPlan) validate() error {
 	if len(p.Groups) > maxGroups {
-		return fmt.Errorf("create at most %d broadcast groups", maxGroups)
+		return fmt.Errorf("create at most %d broadcast subgroups", maxGroups)
 	}
 	ids, sources, devices := map[string]bool{}, map[string]string{}, map[string]string{}
 	for _, gr := range p.Groups {
 		if !validID(gr.ID) || ids[gr.ID] || !validID(gr.Source) {
-			return errors.New("invalid broadcast group")
+			return errors.New("invalid broadcast subgroup")
 		}
 		if gr.Name == "" || gr.Name != strings.TrimSpace(gr.Name) || !validLabel(gr.Name, 40) {
-			return errors.New("name the group with up to 40 characters")
+			return errors.New("name the subgroup with up to 40 characters")
 		}
 		if len(gr.Devices) > maxGroupDevices {
-			return fmt.Errorf("add at most %d audio devices to a group", maxGroupDevices)
+			return fmt.Errorf("add at most %d audio devices to a subgroup", maxGroupDevices)
 		}
 		ids[gr.ID] = true
 		if other, ok := sources[gr.Source]; ok {
@@ -169,7 +170,7 @@ func (p broadcastPlan) validate() error {
 				return errors.New("invalid audio device address")
 			}
 			if other, ok := devices[d]; ok {
-				return fmt.Errorf("a device can be in one group only. It is already in “%s”", other)
+				return fmt.Errorf("a device can be in one subgroup only. It is already in “%s”", other)
 			}
 			devices[d] = gr.Name
 		}
@@ -413,9 +414,9 @@ func (g *headsetGroup) groupInputs(self groupMember) (plan broadcastPlan, member
 		}
 	}
 	if len(s.peers) > 0 {
-		return plan, members, false, "Update AudioMux on the group host to edit broadcast groups."
+		return plan, members, false, "Update AudioMux on the group host to edit broadcast subgroups."
 	}
-	return plan, members, false, "The group host is offline. Showing the last saved groups."
+	return plan, members, false, "The group host is offline. Showing the last saved subgroups."
 }
 
 func (g *headsetGroup) reconcileGroups() {
@@ -455,7 +456,7 @@ func (g *headsetGroup) reconcileGroups() {
 		c := g.cfg
 		c.Broadcast = &plan
 		if err := writeConfig(c); err != nil && problem == "" {
-			problem = "Could not save broadcast groups. Check access to the settings file."
+			problem = "Could not save broadcast subgroups. Check access to the settings file."
 		}
 		g.cfg = c
 	}
@@ -465,12 +466,18 @@ func (g *headsetGroup) reconcileGroups() {
 	now := time.Now()
 	online := map[string]groupMember{}
 	if gs.seen == nil {
-		gs.seen, gs.addresses, gs.auto, gs.declined = map[string]time.Time{}, map[string]string{}, map[string]bool{}, map[string]bool{}
+		gs.seen, gs.addresses, gs.auto, gs.mirrors, gs.declined = map[string]time.Time{}, map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	}
+	controlled := map[string]bool{} // headsets another member holds the control link of
 	for _, m := range members {
 		online[m.ID] = m
 		if m.Address != "" {
 			gs.addresses[m.ID] = m.Address
+		}
+		for _, d := range m.Devices {
+			if d.Control && m.ID != self.ID {
+				controlled[strings.ToUpper(d.Address)] = true
+			}
 		}
 	}
 	view := &broadcastView{Self: self.ID, Version: plan.Version, Editable: editable, Problem: problem, Members: members, Groups: []groupStatus{}}
@@ -523,7 +530,7 @@ func (g *headsetGroup) reconcileGroups() {
 			delete(gs.seen, id)
 		}
 	}
-	g.controlGroupDevices(live)
+	g.controlGroupDevices(live, controlled)
 	for _, h := range g.all() {
 		h.mu.Lock()
 		addr := h.address
@@ -649,15 +656,18 @@ func (g *headsetGroup) deliverAudio(group, source string, pkt []byte) {
 
 // Open the control link of each lockable headset this computer is connected
 // to, so its group lock can be enforced. With Bluetooth sync, members take
-// turns and share a single link. Caller holds edit.
-func (g *headsetGroup) controlGroupDevices(live map[string]bool) {
+// turns and share a single link. A paired headset that another member
+// controls is followed too, so it shows as synced without pressing Connect.
+// Automatic links never page the headset. Caller holds edit.
+func (g *headsetGroup) controlGroupDevices(live, controlled map[string]bool) {
 	gs := &g.groups
 	if g.byAddress == nil {
 		return
 	}
 	for _, p := range gs.paired {
 		addr := strings.ToUpper(p.Address)
-		if !live[addr] || p.Kind == "" || p.Connected == nil || !*p.Connected || gs.declined[addr] || slices.Contains(g.cfg.Headsets, addr) {
+		group := live[addr] && p.Kind != "" && p.Connected != nil && *p.Connected
+		if !group && !controlled[addr] || gs.declined[addr] || slices.Contains(g.cfg.Headsets, addr) {
 			continue
 		}
 		g.mu.RLock()
@@ -673,21 +683,37 @@ func (g *headsetGroup) controlGroupDevices(live map[string]bool) {
 		}
 		if g.controller(addr, false).connect(addr) == nil {
 			gs.auto[addr] = true
+			if !group {
+				gs.mirrors[addr] = true
+			}
 		}
 	}
 	for addr := range gs.auto {
-		if live[addr] && !slices.Contains(g.cfg.Headsets, addr) {
+		if controlled[addr] && !live[addr] {
+			gs.mirrors[addr] = true
+		}
+		h, err := g.lookup(addr)
+		// Keep a followed headset while the group still shares it, including
+		// after this computer takes over its control link.
+		keep := live[addr] && !gs.mirrors[addr] || controlled[addr] || gs.mirrors[addr] && err == nil && h.engaged()
+		if keep && !slices.Contains(g.cfg.Headsets, addr) {
 			continue
 		}
-		delete(gs.auto, addr)
-		if h, err := g.lookup(addr); err == nil && !slices.Contains(g.cfg.Addresses, addr) {
-			h.disconnect()
-		}
+		g.releaseAuto(addr)
 	}
 	for addr := range gs.declined {
-		if !live[addr] {
+		if !live[addr] && !controlled[addr] {
 			delete(gs.declined, addr)
 		}
+	}
+}
+
+// Caller holds edit.
+func (g *headsetGroup) releaseAuto(addr string) {
+	delete(g.groups.auto, addr)
+	delete(g.groups.mirrors, addr)
+	if h, err := g.lookup(addr); err == nil && !slices.Contains(g.cfg.Addresses, addr) {
+		h.disconnect()
 	}
 }
 
@@ -699,7 +725,7 @@ func (g *headsetGroup) editGroupsLocked(a cmdArgs) error {
 		plan = g.cfg.Broadcast.clone()
 	}
 	if a.Version != plan.Version {
-		return errors.New("broadcast groups changed on another device. Review them and try again")
+		return errors.New("broadcast subgroups changed on another device. Review them and try again")
 	}
 	if g.cfg.Member == "" {
 		g.cfg.Member = newID()
@@ -712,19 +738,19 @@ func (g *headsetGroup) editGroupsLocked(a cmdArgs) error {
 	switch a.Op {
 	case "save":
 		if a.Group == nil {
-			return errors.New("missing broadcast group")
+			return errors.New("missing broadcast subgroup")
 		}
 		n := *a.Group
 		n.Name = strings.TrimSpace(n.Name)
 		if n.Source == "" {
-			return errors.New("choose the computer that plays this group")
+			return errors.New("choose the computer that plays this subgroup")
 		}
 		var old broadcastGroup
 		if n.ID == "" {
 			n.ID = newID()
 			index = -1
 		} else if index = slices.IndexFunc(plan.Groups, func(gr broadcastGroup) bool { return gr.ID == n.ID }); index < 0 {
-			return errors.New("this broadcast group was deleted on another device")
+			return errors.New("this broadcast subgroup was deleted on another device")
 		} else {
 			old = plan.Groups[index]
 		}
@@ -762,7 +788,7 @@ func (g *headsetGroup) editGroupsLocked(a cmdArgs) error {
 		}
 	case "delete", "activate":
 		if index < 0 {
-			return errors.New("this broadcast group was deleted on another device")
+			return errors.New("this broadcast subgroup was deleted on another device")
 		}
 		if a.Op == "delete" {
 			plan.Groups = slices.Delete(plan.Groups, index, index+1)
@@ -770,7 +796,7 @@ func (g *headsetGroup) editGroupsLocked(a cmdArgs) error {
 			plan.Groups[index].Active = a.On
 		}
 	default:
-		return errors.New("unknown broadcast group action")
+		return errors.New("unknown broadcast subgroup action")
 	}
 	if err := plan.validate(); err != nil {
 		return err
@@ -805,9 +831,9 @@ func (g *headsetGroup) groupHost() (*syncPeer, error) {
 		}
 	}
 	if len(s.peers) > 0 {
-		return nil, errors.New("update AudioMux on the group host to edit broadcast groups")
+		return nil, errors.New("update AudioMux on the group host to edit broadcast subgroups")
 	}
-	return nil, errors.New("connect to the group host to edit broadcast groups")
+	return nil, errors.New("connect to the group host to edit broadcast subgroups")
 }
 
 // A computer leaving the group keeps only the groups it broadcasts itself.

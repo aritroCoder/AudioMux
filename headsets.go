@@ -274,6 +274,7 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 			return err
 		}
 		delete(g.groups.auto, addr)
+		delete(g.groups.mirrors, addr)
 		delete(g.groups.declined, addr)
 		g.mu.Lock()
 		g.current = h
@@ -294,6 +295,7 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 		}
 		// Respect Disconnect while a group would reopen the link, until the group stops.
 		delete(g.groups.auto, addr)
+		delete(g.groups.mirrors, addr)
 		if g.groups.declined != nil {
 			g.groups.declined[addr] = true
 		}

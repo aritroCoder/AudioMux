@@ -17,7 +17,8 @@ const broadcast = { self, version: 0, editable: true, groups: [], members: [
     { address: buds, name: "Buds Core", kind: "galaxy", connected: true }
   ] },
   { id: studio, name: "Studio Mac", platform: "darwin", address: "00:11:22:33:44:66", devices: [
-    { address: speaker, name: "Speaker <u>x</u>", connected: true }
+    { address: speaker, name: "Speaker <u>x</u>", connected: true },
+    { address: sony, name: "WH-CH720N", kind: "sony" }
   ] }
 ] };
 
@@ -91,7 +92,7 @@ async function respond(route) {
     } else if (a.action === "broadcast") {
       if (staleEdit || a.version !== broadcast.version) {
         staleEdit = false;
-        return route.fulfill({ status: 400, json: { error: "broadcast groups changed on another device" } });
+        return route.fulfill({ status: 400, json: { error: "broadcast subgroups changed on another device" } });
       }
       if (a.op === "save") {
         const g = { ...a.group, devices: [...a.group.devices].sort(), online: true }, i = broadcast.groups.findIndex(x => x.id === g.id);
@@ -192,7 +193,7 @@ async function run() {
     await page.evaluate(() => poll());
     assert.equal(await page.inputValue("#syncCode"), groupCode);
     await page.click("#joinSync");
-    await page.waitForFunction(() => document.querySelector("#syncStatus").textContent.includes("1 shared headset"));
+    await page.waitForFunction(() => document.querySelector("#syncStatus").textContent.includes("2 devices linked · 1 of 2 headsets synced"));
     await page.click("#done");
     assert.match(await page.textContent("#linkState"), /Synced/);
     assert.equal(await page.isVisible("#powerBtn"), false);
@@ -225,7 +226,7 @@ async function run() {
     await page.waitForSelector("#clearRoute");
     assert.equal(await page.locator("#routeSource audio").count(), 0);
     assert.equal(playback.source, "", "captured without an active group");
-    assert.match(await page.textContent("#routeHint"), /Create a broadcast group/);
+    assert.match(await page.textContent("#routeHint"), /Create a broadcast subgroup/);
     await page.click("#showGroups");
     await page.waitForSelector("#groupsView");
     assert.equal(await page.isVisible("#controls"), false);
@@ -307,7 +308,7 @@ async function run() {
     await page.click('#paired .pick[data-addr="' + sony + '"]');
     await page.waitForSelector("#routeBanner");
     assert.match(await page.textContent("#routeSummary"), /Broadcasting “Desk”/);
-    await page.waitForFunction(() => document.querySelector("#policy").textContent.includes("Held by the broadcast group “Desk”"));
+    await page.waitForFunction(() => document.querySelector("#policy").textContent.includes("Held by the broadcast subgroup “Desk”"));
     assert.equal(await page.locator('#devices [data-act="play_here"], #devices [data-act="lock"]').count(), 0);
     await page.click("#devices [data-groups]");
     await page.waitForSelector("#groupsView");

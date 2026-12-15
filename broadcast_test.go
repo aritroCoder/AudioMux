@@ -146,6 +146,69 @@ func TestBroadcastExclusiveKeepsController(t *testing.T) {
 	}
 }
 
+// A member that never pressed Connect still follows a paired headset another
+// member controls, and counts every member, not only its link to the host.
+func TestBluetoothSyncFollowsControlledHeadset(t *testing.T) {
+	setup := func(t *testing.T) (hub, client *syncGroup, tick func(), follower func() *Headset) {
+		desktopFakes(t)
+		listPaired = func() ([]pairedDevice, error) {
+			return []pairedDevice{{Address: deskSony, Name: "Sony", Kind: "sony", Connected: new(false)}}, nil
+		}
+		t.Cleanup(func() { listPaired = func() ([]pairedDevice, error) { return nil, nil } })
+		code := newSyncCode(laptop)
+		hub = testMember(t, makeController(config{Address: deskSony, AutoReconnect: new(false)}, true), true, code)
+		client = testMember(t, makeController(config{AutoReconnect: new(false)}, false), false, code)
+		other := testMember(t, makeController(config{AutoReconnect: new(false)}, false), false, code)
+		for _, s := range []*syncGroup{client, other} {
+			s.owner.cfg.Sync = &syncConfig{Code: code} // headsets added later take turns to dial
+		}
+		testLink(t, hub, client)
+		testLink(t, hub, other)
+		waitUntil(t, func() bool { return state(hub.owner.current).Status == "connected" })
+		tick = func() {
+			for _, s := range []*syncGroup{hub, client, other} {
+				s.owner.reconcileGroups()
+				s.reconcile()
+			}
+		}
+		follower = func() *Headset { h, _ := client.owner.lookup(deskSony); return h }
+		waitUntil(t, func() bool {
+			tick()
+			h := follower()
+			return h != nil && h.engaged() && state(h).Status == "connected" && client.owner.syncStatus().Common == 1
+		})
+		if n := client.owner.syncStatus().Count; n != 2 {
+			t.Fatal("client counted only its link to the host:", n)
+		}
+		return
+	}
+
+	t.Run("released when no member controls it", func(t *testing.T) {
+		hub, client, tick, follower := setup(t)
+		hub.owner.current.disconnect()
+		waitUntil(t, func() bool {
+			tick()
+			h := follower()
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return !h.enabled && !client.owner.groups.auto[deskSony]
+		})
+	})
+
+	t.Run("disconnect opts out", func(t *testing.T) {
+		_, client, tick, follower := setup(t)
+		if err := client.owner.command(cmdArgs{Action: "disconnect", Address: deskSony}); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 {
+			tick()
+		}
+		if follower().engaged() || client.owner.groups.auto[deskSony] {
+			t.Fatal("reopened a headset the user disconnected")
+		}
+	})
+}
+
 // The host computer broadcasts. A client holds the Sony control link and edits
 // the plan through the host. The client then holds the headset on the host.
 func TestBroadcastAcrossBluetoothSync(t *testing.T) {

@@ -658,7 +658,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     <div class="level" id="micLevel" hidden aria-hidden="true"><i></i></div>
     <p class="help" id="testHint"></p>
     <div class="ctl">
-      <button class="pill" id="groupsBtn" hidden aria-controls="groupsView" aria-label="Broadcast groups" title="Broadcast groups" aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 19a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M8 12c4 0 4-7 8-7M8 12c4 0 4 7 8 7"/></svg><span class="label">Groups</span></button>
+      <button class="pill" id="groupsBtn" hidden aria-controls="groupsView" aria-label="Broadcast subgroups" title="Broadcast subgroups" aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 19a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M8 12c4 0 4-7 8-7M8 12c4 0 4 7 8 7"/></svg><span class="label">Groups</span></button>
       <button class="pill" id="settingsBtn" aria-haspopup="dialog" aria-controls="settings" aria-label="Settings" title="Settings" aria-pressed="false"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3 10 1.8h4L15 4l2.1 1 2.5-.4 2 3.4L20 10v4l1.6 2-2 3.4-2.5-.4-2.1 1-1 2.2h-4L9 20l-2-1-2.6.4-2-3.4L4 14v-4L2.4 8l2-3.4L7 5l2-1z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></svg><span class="label">Settings</span></button>
     </div>
   </aside>
@@ -667,7 +667,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   <div class="banner" id="banner" role="alert"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg><span id="bannerText"></span><button class="pill" id="retryControl" hidden>Retry now</button></div>
 
   <aside id="routeBanner" hidden>
-    <button id="routeSummary" title="Show broadcast groups"><b>Broadcasting</b><span></span></button>
+    <button id="routeSummary" title="Show broadcast subgroups"><b>Broadcasting</b><span></span></button>
     <button class="pill sm" data-stop-route>Stop</button>
   </aside>
   <aside id="updateBanner" role="status" hidden>
@@ -677,11 +677,11 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   </aside>
   <section id="groupsView" hidden aria-labelledby="groupsTitle">
     <div class="mapBar">
-      <h2 id="groupsTitle">Broadcast groups</h2>
+      <h2 id="groupsTitle">Broadcast subgroups</h2>
       <label class="mapFind"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM15.5 15.5 21 21"/></svg><input type="search" id="mapFind" placeholder="Find a device" aria-label="Find a device or computer" autocomplete="off" spellcheck="false"></label>
       <p class="help" id="mapProblem" role="status"></p>
       <span class="spacer"></span>
-      <button class="pill solid" id="newGroup"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>New group</button>
+      <button class="pill solid" id="newGroup"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>New subgroup</button>
     </div>
     <div class="map" id="map">
       <div class="mapStage" id="mapStage"><svg id="mapLinks" aria-hidden="true"></svg><div id="mapNodes"></div></div>
@@ -815,7 +815,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
 
 <dialog id="groupEditor" aria-labelledby="editorTitle">
   <form id="groupForm">
-    <h3 id="editorTitle">New group</h3>
+    <h3 id="editorTitle">New subgroup</h3>
     <label class="field">Name<input type="text" id="groupName" maxlength="40" required placeholder="Living room" autocomplete="off"></label>
     <div class="field">
       <label for="groupSource">Plays from</label>
@@ -824,7 +824,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
     </div>
     <fieldset class="field"><legend>Audio devices</legend><div id="groupDevices"></div></fieldset>
     <label class="opt"><span>Active<small>Lock its devices to the source computer now.</small></span><input type="checkbox" class="switch" id="groupActive"></label>
-    <label class="opt"><span>Exclusive<small>Disconnect other phones and computers from lockable headsets while the group is active.</small></span><input type="checkbox" class="switch" id="groupExclusive"></label>
+    <label class="opt"><span>Exclusive<small>Disconnect other phones and computers from lockable headsets while the subgroup is active.</small></span><input type="checkbox" class="switch" id="groupExclusive"></label>
     <div class="routeButtons">
       <button type="button" class="pill danger" id="deleteGroup">Delete</button>
       <span class="spacer"></span>
@@ -927,8 +927,8 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
         <div class="prefCard" id="hfSetting" hidden>
           <div class="opt"><label class="lbl" for="hfEnabled">Hands-free during Lock<small id="hfNote"></small></label><input type="checkbox" class="switch" id="hfEnabled"></div>
         </div>
-        <section id="routing" data-terms="broadcast group audio source capture share mix mixer volume delay" hidden aria-labelledby="routeTitle">
-          <h3 id="routeTitle">Audio source for groups<small>Choose which sound output on this computer AudioMux copies to the devices in a group. Turn sharing on or off in Groups.</small></h3>
+        <section id="routing" data-terms="broadcast group subgroup audio source capture share mix mixer volume delay" hidden aria-labelledby="routeTitle">
+          <h3 id="routeTitle">Audio source for subgroups<small>Choose which sound output on this computer AudioMux copies to the devices in a subgroup. Turn sharing on or off in Groups.</small></h3>
           <div class="prefCard prefBody">
             <p id="routeIntro"></p>
             <label for="routeSource" class="lbl">Sound output to copy</label>
@@ -936,7 +936,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <div class="routeButtons">
               <button class="pill sm solid" id="startRoute">Save source</button>
               <button class="pill sm" id="clearRoute" hidden>Clear</button>
-              <button class="pill sm" id="showGroups">Broadcast groups</button>
+              <button class="pill sm" id="showGroups">Broadcast subgroups</button>
               <button class="pill sm" id="rescanRoute">Rescan</button>
               <button class="pill sm" id="openSound">Sound settings</button>
               <button class="pill sm" id="appMixer">App volume mixer ↗</button>
@@ -948,7 +948,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
           <h3>Device levels<small>Adjust each device’s volume or add a short delay so devices stay in sync without echo.</small></h3>
           <div class="prefCard">
             <div id="mixDevices"></div>
-            <p id="mixEmpty" hidden>Add audio devices to this computer’s broadcast group to adjust their volume and delay.</p>
+            <p id="mixEmpty" hidden>Add audio devices to this computer’s broadcast subgroup to adjust their volume and delay.</p>
           </div>
           <details class="prefCard prefBody" id="appRouting" hidden><summary>Route individual apps</summary>
             <p>Start playback in an app, then choose AudioMux to share its sound or a physical output for direct playback.</p>
@@ -956,7 +956,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <div id="routeApps"></div>
           </details>
           <details class="prefCard prefBody" id="windowsCable"><summary>Use one virtual output</summary>
-            <p>With a virtual cable installed, rename its stereo playback device to AudioMux in Windows Sound. Select it here and in Windows. Keep the headset outputs enabled. Switch back to a headset in Windows before quitting or deactivating the group.</p>
+            <p>With a virtual cable installed, rename its stereo playback device to AudioMux in Windows Sound. Select it here and in Windows. Keep the headset outputs enabled. Switch back to a headset in Windows before quitting or deactivating the subgroup.</p>
             <button class="pill sm" id="cableHelp">VB-CABLE website ↗</button>
           </details>
         </section>
@@ -975,7 +975,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <p id="syncStatus" role="status"></p>
             <p id="syncHelp"></p>
             <p id="syncLock">To lock Sony playback to another computer, start audio there and choose Lock on its device card. Approve hands-free mode on that computer for this lock. On a Mac, this uses the headset microphone.</p>
-            <p id="syncTrust">Members share battery, sound settings, source blocks, their device names and paired audio devices. The device controlling a headset replaces the others’ blocks. The group computer keeps the broadcast groups, and joining a group replaces this device’s own. Share the code only with devices you trust.</p>
+            <p id="syncTrust">Members share battery, sound settings, source blocks, their device names and paired audio devices. The device controlling a headset replaces the others’ blocks. The group computer keeps the broadcast subgroups, and joining a group replaces this device’s own subgroups. Share the code only with devices you trust.</p>
             <input id="syncCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Bluetooth group code" placeholder="Enter group code" maxlength="48">
             <div class="routeButtons">
               <button class="pill sm solid" id="joinSync">Join group</button>
@@ -1145,7 +1145,7 @@ function renderRail() {
     const sub = blockedHeadset(d.address) ? "Blocked" : h?.call_output?.approval && h.call_output.status === "active" ? "Hands-free"
       : live ? (h.remote ? "Synced" : h.hold ? "In " + h.hold : h.lock ? "Locked" : "Connected") + (h.battery ? " · " + h.battery.level + "%" : "")
       : !sup ? "Not supported" : h?.status === "connecting" ? "Connecting…"
-      : h?.enabled && h.auto_reconnect ? "Reconnecting…" : "Not connected";
+      : h?.enabled && h.auto_reconnect ? "Reconnecting…" : elsewhere(d.address) ? "In use elsewhere" : "Not connected";
     const name = esc(d.name || d.address);
     return `<div class="item${blockedHeadset(d.address) ? " blocked" : ""}${on ? " on" : ""}${live ? " live" : ""}">
       <button class="pick" data-addr="${esc(d.address)}" title="${name} · ${esc(d.address)}" aria-pressed="${on}">
@@ -1160,6 +1160,18 @@ function renderRail() {
     rail.dataset.selected = picked;
     revealSelection();
   }
+}
+
+// Other group members connected to a headset this computer isn't, and whether one holds its controls.
+function elsewhere(addr) {
+  const v = G(), on = [];
+  let control = false;
+  for (const m of v?.members || []) {
+    const d = (m.devices || []).find(x => same(x.address, addr) && x.connected);
+    if (d && m.id === v.self) return null;
+    if (d) { on.push(m.name); control ||= !!d.control; }
+  }
+  return on.length ? {names: new Intl.ListFormat("en").format(on), control} : null;
 }
 
 function revealSelection() {
@@ -1228,7 +1240,7 @@ function renderMix(p) {
   }
   $$(".mixDevice").forEach(row=>{
     const a=row.dataset.output, level=m.devices?.[a] || {volume:100,delay:0};
-    const status = p.outputs?.[a] || (!mine?.devices.includes(a) ? "Not in this computer’s group" : mine.active ? "Waiting for the device" : "Group off");
+    const status = p.outputs?.[a] || (!mine?.devices.includes(a) ? "Not in this computer’s subgroup" : mine.active ? "Waiting for the device" : "Subgroup off");
     row.querySelector("small").textContent = a.slice(-5)+" · "+status;
     row.querySelector(".mixTrim").hidden = status==="Direct";
     row.querySelectorAll("input[type=range]").forEach(el=>{
@@ -1268,10 +1280,10 @@ function renderPlayback() {
   if (!settingsOpen) return;
   if (!routeLoaded) loadOutputs();
   const linux=p.platform==="linux", mac=p.platform==="darwin", win=!linux&&!mac;
-  $("#routeIntro").textContent = (linux ? "Save the AudioMux virtual output here. It appears in your system sound settings while this computer’s group is on. Pick it there." :
+  $("#routeIntro").textContent = (linux ? "Save the AudioMux virtual output here. It appears in your system sound settings while this computer’s subgroup is on. Pick it there." :
     mac ? "Pick BlackHole 2ch here and as your Mac’s sound output, then select Save source. Allow audio input access when prompted (physical microphones are never used)." :
     "Pick the sound output your apps play through, then select Save source. To share only some apps, pick a virtual cable here and send just those apps to it in App volume mixer.") +
-    " AudioMux copies sound from it only while this computer’s group is turned on in Groups (including calls and notifications).";
+    " AudioMux copies sound from it only while this computer’s subgroup is turned on in Groups (including calls and notifications).";
   $("#appMixer").hidden = $("#windowsCable").hidden = !win;
   $("#appRouting").hidden = !linux || !active;
   if (!active) $("#appRouting").open = false;
@@ -1297,8 +1309,8 @@ function renderPlayback() {
   $("#clearRoute").hidden = !saved;
   $("#routeHint").textContent = routeError || (broadcasting ? summary : mac && !routeDevices.length ?
     "No supported loopback found. Install BlackHole 2ch, then rescan."
-    : mine ? "Activate “" + mine.name + "” in Broadcast groups to start sharing. A delay of 0–500 ms can help align devices."
-    : "Create a broadcast group that plays from this computer to start sharing.");
+    : mine ? "Activate “" + mine.name + "” in Broadcast subgroups to start sharing. A delay of 0–500 ms can help align devices."
+    : "Create a broadcast subgroup that plays from this computer to start sharing.");
 }
 
 let showGroupCode = false;
@@ -1308,16 +1320,23 @@ function renderSync() {
   if (!group) return;
   const active = !!group.mode, host = group.mode === "host", code = $("#syncCode");
   if (!settingsOpen || !host) showGroupCode = false;
-  const peers = group.count === 1 ? "1 device linked" : group.count + " devices linked";
-  const common = group.common === 1 ? "1 shared headset" : group.common + " shared headsets";
+  // This device and the members it reaches, as on the Groups map.
+  const peers = group.count + 1 + " devices linked";
+  // A headset a member controls syncs to every other member that has it paired.
+  const listed = (G()?.members || []).flatMap(m => m.devices || []);
+  const shared = a => listed.filter(d => d.address === a).length > 1;
+  const headsets = new Set(listed.filter(d => d.kind || d.control).map(d => d.address)).size;
+  const synced = new Set(listed.filter(d => d.control && shared(d.address)).map(d => d.address)).size;
+  const common = headsets > synced ? synced + " of " + headsets + " headsets synced"
+    : synced === 1 ? "1 headset synced" : synced + " headsets synced";
   $("#syncStatus").textContent = group.problem ? group.problem + (group.count ? "" : " Retrying…")
     : !active ? "Have AudioMux installed on multiple devices? Sync them here."
     : group.stand_in ? "Hosting while the group computer is offline" + (group.count ? " · " + peers : ". Waiting for other devices…")
     : group.count ? peers + " · " + common
     : host ? "Group ready. Share the private code with your other devices."
     : "Connecting over Bluetooth… Keep the group computer nearby and the app open.";
-  $("#syncHelp").hidden = active && !!group.common;
-  $("#syncHelp").textContent = active ? "Keep the group computer nearby. Shared headsets are optional: a headset connected in more than one app syncs automatically." : "Choose a computer to host the group. Pair your other devices with it in Bluetooth settings, create the group there, and enter its code in AudioMux on each of them.";
+  $("#syncHelp").hidden = active && !!synced;
+  $("#syncHelp").textContent = active ? "Keep the group computer nearby. A paired headset syncs here automatically while another member controls it." : "Choose a computer to host the group. Pair your other devices with it in Bluetooth settings, create the group there, and enter its code in AudioMux on each of them.";
   $("#syncTrust").hidden = active && !host;
   code.hidden = active && !showGroupCode;
   if (host && showGroupCode) code.value = group.code;
@@ -1364,7 +1383,7 @@ function groupModel(v) {
 function deviceState(d, g, M) {
   const where = d.on.map(M.nameOf), on = where.length ? "On " + where.join(", ") : "Offline";
   if (!g) return {line: where.length ? "idle" : "gone", text: on};
-  if (!g.active) return {line: where.length ? "idle" : "gone", text: "Group off · " + on};
+  if (!g.active) return {line: where.length ? "idle" : "gone", text: "Subgroup off · " + on};
   const src = M.members.get(g.source), from = M.nameOf(g.source);
   if (!g.online) return {line: "gone", text: cap(from) + " is offline"};
   // Another member carries the device when the source isn't connected to it.
@@ -1412,7 +1431,7 @@ function renderGroups() {
     const sub = !m ? (g?.active && g.release ? `Offline · Releasing in ${g.release} s` : "Offline")
       : (self ? (android ? "This phone" : "This computer") : "Online") + (android ? " · Member only" : "");
     const fix = self && g?.active && !m.capture && primary.playback ? '<span class="tags"><button data-goto-playback data-key="cap">Choose audio source</button></span>' : "";
-    const add = edit && m && !android && !g ? `<button class="plus" data-new="${key}" data-key="new:${key}" title="New group from ${esc(name)}" aria-label="New group from ${esc(name)}">${ICONS.plus}</button>` : "";
+    const add = edit && m && !android && !g ? `<button class="plus" data-new="${key}" data-key="new:${key}" title="New subgroup from ${esc(name)}" aria-label="New subgroup from ${esc(name)}">${ICONS.plus}</button>` : "";
     const [ok, cls] = match(MAP.src, y, name);
     nodes.push(`<div class="node src${cls}" style="${box(MAP.src, y, MAP.srcW)}">
       <span class="av">${ICONS[android ? "phone" : "laptop"]}<i class="dot${m ? " connected" : ""}"></i></span>
@@ -1433,11 +1452,11 @@ function renderGroups() {
     if (edit && g) items.push(`<button data-remove="${addr}" data-group="${esc(g.id)}">Remove from ${esc(g.name)}</button>`);
     if (edit && !g) {
       for (const o of v.groups) items.push(`<button data-add="${addr}" data-group="${esc(o.id)}">Add to ${esc(o.name)}</button>`);
-      items.push(`<button data-new-with="${addr}">New group with this device</button>`);
+      items.push(`<button data-new-with="${addr}">New subgroup with this device</button>`);
     }
     if (d.kind && paired.some(p => same(p.address, d.address))) items.push(`<button data-open="${addr}">Show controls</button>`);
     const menu = items.length ? `<details class="more" data-key="more:${addr}"><summary aria-label="Options for ${name}">${ICONS.more}</summary><div class="menu"><code>${addr}</code>${items.join("")}</div></details>` : "";
-    const plus = edit && !g ? `<button class="plus" data-plus="${addr}" data-key="plus:${addr}" title="Add ${name} to a group" aria-label="Add ${name} to a group">${ICONS.plus}</button>` : "";
+    const plus = edit && !g ? `<button class="plus" data-plus="${addr}" data-key="plus:${addr}" title="Add ${name} to a subgroup" aria-label="Add ${name} to a subgroup">${ICONS.plus}</button>` : "";
     const tag = d.kind === "sony" ? "" : '<span class="tags"><span title="AudioMux plays to it, but can’t stop other devices from taking it over">Not lockable</span></span>';
     const [ok, cls] = match(MAP.dev, y, d.name, d.address, ...d.on.map(M.nameOf));
     nodes.push(`<div class="node${cls}" data-device="${addr}" style="${box(MAP.dev, y, MAP.devW)}">
@@ -1446,7 +1465,7 @@ function renderGroups() {
     return [st.line, ok];
   };
 
-  head(MAP.src, 10, "Sources"); head(MAP.pill, 10, "Groups"); head(MAP.dev, 10, "Audio devices");
+  head(MAP.src, 10, "Sources"); head(MAP.pill, 10, "Subgroups"); head(MAP.dev, 10, "Audio devices");
   for (const g of v.groups) {
     const top = Math.max(yL, yR), band = Math.max(g.devices.length, 1) * step - MAP.gap, cy = top + band / 2;
     const srcLine = !g.active ? "idle" : g.online ? "use" : "gone";
@@ -1464,9 +1483,9 @@ function renderGroups() {
     .sort((a, b) => b.on.length - a.on.length || a.name.localeCompare(b.name));
   if (v.groups.length) {
     if (idle.length) { head(MAP.src, yL, "Not broadcasting"); yL += 26; }
-    if (free.length) { head(MAP.dev, yR, "Not in a group"); yR += 26; }
+    if (free.length) { head(MAP.dev, yR, "Not in a subgroup"); yR += 26; }
   } else if (edit) {
-    nodes.push(`<button class="node empty" data-new="" data-key="first" style="${box(MAP.pill, yL, MAP.pillW)}">Create a group</button>`);
+    nodes.push(`<button class="node empty" data-new="" data-key="first" style="${box(MAP.pill, yL, MAP.pillW)}">Create a subgroup</button>`);
   }
   for (const m of idle) { source(m.id, yL, null); yL += step; }
   for (const d of free) { device(d, yR, null); yR += step; }
@@ -1533,11 +1552,11 @@ function showGroups(on = true) {
 
 function openEditor(id, preset = {}) {
   const v = G();
-  if (!v?.editable) return toast(v?.problem || "Broadcast groups can’t be edited right now", true);
+  if (!v?.editable) return toast(v?.problem || "Broadcast subgroups can’t be edited right now", true);
   const M = groupModel(v), g = v.groups.find(x => x.id === id);
   const draft = g ? plain(g) : {id:"", name:"", source:"", devices:[], active:true, exclusive:false, ...preset};
   editing = {id: draft.id, version: v.version};
-  $("#editorTitle").textContent = g ? "Edit group" : "New group";
+  $("#editorTitle").textContent = g ? "Edit subgroup" : "New subgroup";
   $("#groupName").value = draft.name;
   const taken = new Set(v.groups.filter(x => x.id !== draft.id).map(x => x.source));
   const sources = v.members.filter(m => m.platform !== "android" && !taken.has(m.id));
@@ -1617,7 +1636,7 @@ function renderCalls() {
   if (S.hold && same(picked, S.address) && !group) {
     policy.hidden = false;
     policy.classList.remove("warn");
-    policy.textContent = "Held by the broadcast group “" + S.hold + "”. Deactivate the group to change playback.";
+    policy.textContent = "Held by the broadcast subgroup “" + S.hold + "”. Deactivate the subgroup to change playback.";
   }
 }
 
@@ -1654,7 +1673,8 @@ function render() {
     viewer(choice.selectedIndex === 0 ? "sony" : "galaxy", choice.value);
   } else if (viewer) viewer(kind, model);
   const maker = kind === "galaxy" ? "Samsung" : kind === "sony" ? "Sony" : "";
-  const status = blocked ? "Blocked" : on ? (S.remote ? "Synced" : "Connected") : retrying ? "Reconnecting…" : busy ? "Connecting…" : "Offline";
+  const away = !on && !busy && !retrying && elsewhere(picked);
+  const status = blocked ? "Blocked" : on ? (S.remote ? "Synced" : "Connected") : retrying ? "Reconnecting…" : busy ? "Connecting…" : away ? "In use elsewhere" : "Offline";
   $("#linkState").textContent = preview ? "Model preview" : [maker, status].filter(Boolean).join(" · ");
   $("#linkDot").className = "dot " + (on ? "connected" : busy ? "connecting" : "");
   $("#linkDot").hidden = !!preview;
@@ -1678,6 +1698,7 @@ function render() {
   $("#retryControl").hidden = !S.error || !selected || !retrying || blocked || !!S.remote;
   $("#help").textContent = blocked ? "Blocked in AudioMux. System Bluetooth is unchanged."
     : S.remote ? "Another group member controls this headset. Disconnect to stop syncing it here." : on ? "" : retrying ? "Disconnect to stop retrying." : busy ? "Opening the control channel…"
+    : away ? "Connected to " + away.names + "." + (away.control ? " Connect to sync its controls here." : " Its controls sync here once AudioMux on one of them connects to it.")
     : cur && kind ? (primary.other_headsets && [...sessions.values()].some(h => h.status === "connected") ? "Other headsets will stay connected." : "Turn on the headset to connect.")
     : "Pair a headset in Bluetooth settings.";
   const buds = kind === "galaxy" || (TRAY && S.kind === "galaxy");
@@ -1752,7 +1773,7 @@ function render() {
   const [label, act] = st === "disconnected" && S.address && !blockedHeadset(S.address) ? ["Connect", "connect"] : here?.connected && !here.playing && !blockedSource(here.mac) ? ["Play here", "play_here"] : [];
   const lockedAway = act === "play_here" && (!!S.hold || !!S.lock && !same(S.lock, S.local));
   Object.assign($("#trayMain"), {hidden: !label, textContent: label || "", disabled: lockedAway,
-    title: !lockedAway ? "" : S.hold ? "Held by the broadcast group “" + S.hold + "”" : "Playback is locked to another device"}).dataset.act = act || "";
+    title: !lockedAway ? "" : S.hold ? "Held by the broadcast subgroup “" + S.hold + "”" : "Playback is locked to another device"}).dataset.act = act || "";
   $("#trayPower").hidden = !!S.remote || !on || buds;
 
   $("#pairing").classList.toggle("show", on && !!S.pairing_mode);
@@ -1789,7 +1810,7 @@ function render() {
         </div>
         <div class="acts">
           ${play ? playBtn("pill secondary") : ""}
-          ${locked && held ? `<button class="pill solid" data-groups title="Show broadcast groups">${ICONS.lock}Group</button>`
+          ${locked && held ? `<button class="pill solid" data-groups title="Show broadcast subgroups">${ICONS.lock}Group</button>`
             : locked ? `<button class="pill solid" data-act="lock" data-mac="" title="Unlock playback" aria-label="Unlock playback on ${title}">${ICONS.lock}Locked</button>`
             : d.playing && canPlay ? `<button class="pill" data-act="lock" data-mac="${mac}" title="Lock playback here and keep other devices connected">${ICONS.lock}Lock</button>` : ""}
           ${!d.connected && !blocked ? `<button class="pill solid" data-act="device" data-op="connect" data-mac="${mac}">Connect</button>` : ""}
