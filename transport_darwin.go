@@ -59,7 +59,10 @@ func init() {
 		{Cmd: sel("incoming:channel:"), Fn: incomingChannel},
 		{Cmd: sel("rfcommChannelOpenComplete:status:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, status int32) {
 			if l := linkFor(self); l != nil {
-				l.opened <- status
+				select { // the main thread must never block; nobody reads after dial times out
+				case l.opened <- status:
+				default:
+				}
 			}
 		}},
 		{Cmd: sel("rfcommChannelData:data:length:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, data unsafe.Pointer, n uint64) {
@@ -75,7 +78,10 @@ func init() {
 		{Cmd: sel("connectionComplete:status:"), Fn: func(_ objc.ID, _ objc.SEL, dev objc.ID, status int32) {
 			addr := strings.ToUpper(strings.ReplaceAll(goString(dev.Send(sel("addressString"))), "-", ":"))
 			if done, ok := macPages.LoadAndDelete(addr); ok {
-				done.(chan int32) <- status
+				select {
+				case done.(chan int32) <- status:
+				default:
+				}
 			}
 		}},
 	})
