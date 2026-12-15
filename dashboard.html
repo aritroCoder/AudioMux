@@ -202,6 +202,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .nm { font-size:15px; font-weight:600; }
   .st { color:var(--muted); font-size:13px; margin-top:2px; display:flex; align-items:center; gap:6px; }
   .st.play { color:var(--green); }
+  .badge { flex:none; font-size:11px; font-weight:650; line-height:16px; padding:0 7px; border-radius:999px; border:1px solid var(--line); color:var(--soft); }
   .acts { gap:8px; }
   .acts .pill { min-width:88px; }
   .more { position:relative; }
@@ -620,7 +621,8 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .tray .multi .big { font-size: 30px; margin-top: 8px; } .tray .multi .big small { font-size: 12px; margin-left: 4px; }
   .tray .slots { grid-template-columns: 1fr; gap: 6px; margin-top: 10px; }
   .tray .slot { height: 30px; padding: 0 9px; border-radius: 10px; font-size: 12px; }
-  .slot .eqbars { margin-left: auto; color: var(--solid); }
+  .slot .eqbars, .slot .badge { margin-left: auto; color: var(--solid); }
+  .slot .badge + .eqbars { margin-left: 0; }
   .tray .trayfoot { display: flex; align-items: center; gap: 6px; margin-top: auto; padding: 10px 12px; background: var(--glass); border-top: 1px solid var(--line); }
   .trayfoot .pill { height: 30px; padding: 0 12px; border: 0; background: none; font-size: 12.5px; }
   .trayfoot .pill.solid { background: var(--solid); }
@@ -1310,6 +1312,7 @@ function renderSync() {
   const common = group.common === 1 ? "1 shared headset" : group.common + " shared headsets";
   $("#syncStatus").textContent = group.problem ? group.problem + (group.count ? "" : " Retrying…")
     : !active ? "Have AudioMux installed on multiple devices? Sync them here."
+    : group.stand_in ? "Hosting while the group computer is offline" + (group.count ? " · " + peers : ". Waiting for other devices…")
     : group.count ? peers + " · " + common
     : host ? "Group ready. Share the private code with your other devices."
     : "Connecting over Bluetooth… Keep the group computer nearby and the app open.";
@@ -1731,10 +1734,14 @@ function render() {
   }
 
   const devs = on ? S.devices : null, used = devs ? devs.filter((d) => d.connected) : [];
+  // Android can't report its address, but it holds a slot: the one that isn't this computer.
+  const others = used.filter((d) => !same(d.mac, S.local));
+  const controls = !on ? "" : S.controller || (S.remote && used.length === 2 && others.length === 1 ? others[0].mac : "");
+  const controlBadge = (mac) => controls && same(mac, controls) ? '<span class="badge" title="Holds the headset controls">Controls</span>' : "";
   $("#connectedCount").textContent = devs ? used.length + " of 2 connected" : "";
   $("#slotCount").innerHTML = `${devs ? used.length : "–"}<small>of 2 slots in use</small>`;
   $("#slots").innerHTML = [0, 1].map((i) => used[i]
-    ? `<div class="slot used">${ICONS[same(used[i].mac, S.local) ? "laptop" : kindOf(used[i].name)]}<span>${esc(same(used[i].mac, S.local) ? "This computer" + (used[i].name ? ` (${used[i].name})` : "") : used[i].name || "Unnamed device")}</span>${used[i].playing ? '<span class="eqbars" title="Playing"><i></i><i></i><i></i></span>' : ""}</div>`
+    ? `<div class="slot used">${ICONS[same(used[i].mac, S.local) ? "laptop" : kindOf(used[i].name)]}<span>${esc(same(used[i].mac, S.local) ? "This computer" + (used[i].name ? ` (${used[i].name})` : "") : used[i].name || "Unnamed device")}</span>${controlBadge(used[i].mac)}${used[i].playing ? '<span class="eqbars" title="Playing"><i></i><i></i><i></i></span>' : ""}</div>`
     : '<div class="slot free"><span>Free slot</span></div>').join("");
 
   $("#trayName").textContent = S.model || cur?.name || "AudioMux";
@@ -1778,7 +1785,7 @@ function render() {
       return `<li class="card${d.connected ? " on" : ""}${d.playing ? " play" : ""}">
         <div class="head"><span class="av">${ICONS[me ? "laptop" : kindOf(d.name)]}</span>
           <div class="tx"><div class="nm" title="${name} · ${mac}">${title}</div>
-          <div class="st${d.playing ? " play" : ""}">${status}${tag ? " · " + tag : ""}</div></div>
+          <div class="st${d.playing ? " play" : ""}">${status}${tag ? " · " + tag : ""}${d.connected ? controlBadge(d.mac) : ""}</div></div>
         </div>
         <div class="acts">
           ${play ? playBtn("pill secondary") : ""}

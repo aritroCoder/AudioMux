@@ -152,8 +152,12 @@ func (h *Headset) snapshotWith(others map[string]json.RawMessage, playback *play
 	defer h.mu.Unlock()
 	calls := h.outputState()
 	state, lock, sources := h.state, h.lock, h.blocks.Sources[h.address]
+	controller := ""
+	if h.link != nil && state.Status == "connected" {
+		controller = h.local
+	}
 	if r := h.remote; r != nil {
-		state, lock, sources = r.view.State, r.view.Lock, r.view.Sources
+		state, lock, sources, controller = r.view.State, r.view.Lock, r.view.Sources, r.view.Controller
 	}
 	return json.Marshal(struct {
 		Sync     syncStatus                 `json:"bluetooth_sync"`
@@ -167,13 +171,14 @@ func (h *Headset) snapshotWith(others map[string]json.RawMessage, playback *play
 		BlockedSources  []string `json:"blocked_sources,omitempty"`
 		Address         string   `json:"address"`
 		Local           string   `json:"local,omitempty"`
+		Controller      string   `json:"controller,omitempty"` // holds the control link, when known
 		Lock            string   `json:"lock,omitempty"`
 		Hold            string   `json:"hold,omitempty"` // name of the broadcast group holding playback
 		AutoReconnect   bool     `json:"auto_reconnect"`
 		Theme           string   `json:"theme"`
 		ShowEQ          bool     `json:"show_eq"`
 		Enabled         bool     `json:"enabled"`
-	}{syncInfo, groups, h.remote != nil, playback, others, calls, state, h.blocks.Headsets, sources, h.address, h.local, lock, h.hold.Name, h.autoReconnect, h.theme, h.showEQ, h.enabled})
+	}{syncInfo, groups, h.remote != nil, playback, others, calls, state, h.blocks.Headsets, sources, h.address, h.local, controller, lock, h.hold.Name, h.autoReconnect, h.theme, h.showEQ, h.enabled})
 }
 
 func (h *Headset) setTheme(t string) error {

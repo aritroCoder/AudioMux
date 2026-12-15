@@ -345,6 +345,25 @@ func peerTLS(secret []byte, hosting bool) (*tls.Config, error) {
 	return cfg, nil
 }
 
+var errSyncAuth = errors.New("Bluetooth authentication failed. Check the group code")
+
+func (s *syncGroup) handshake(ctx context.Context, raw io.ReadWriteCloser, hosting bool) (*tls.Conn, error) {
+	key := sha256.Sum256([]byte("audiomux-bluetooth-sync-v1/" + s.code))
+	cfg, err := peerTLS(key[:], hosting)
+	if err != nil {
+		return nil, err
+	}
+	cfg.NextProtos = []string{"audiomux-sync/1"}
+	conn := tls.Client(radioConn{raw}, cfg)
+	if hosting {
+		conn = tls.Server(radioConn{raw}, cfg)
+	}
+	if err = conn.HandshakeContext(ctx); err != nil {
+		return nil, errSyncAuth
+	}
+	return conn, nil
+}
+
 func (s *syncGroup) serve(raw io.ReadWriteCloser) error {
 	if s.ctx.Err() != nil {
 		raw.Close()
@@ -360,20 +379,9 @@ func (s *syncGroup) serve(raw io.ReadWriteCloser) error {
 	}()
 	timer := time.AfterFunc(syncTimeout, cancel)
 	defer timer.Stop()
-	key := sha256.Sum256([]byte("audiomux-bluetooth-sync-v1/" + s.code))
-	cfg, err := peerTLS(key[:], s.host)
+	conn, err := s.handshake(ctx, raw, s.host)
 	if err != nil {
 		return err
-	}
-	cfg.NextProtos = []string{"audiomux-sync/1"}
-	var conn *tls.Conn
-	if s.host {
-		conn = tls.Server(radioConn{raw}, cfg)
-	} else {
-		conn = tls.Client(radioConn{raw}, cfg)
-	}
-	if err = conn.HandshakeContext(ctx); err != nil {
-		return errors.New("Bluetooth authentication failed. Check the group code")
 	}
 	p := &syncPeer{group: s, ctx: ctx, cancel: cancel, out: make(chan syncFrame, 12), audio: make(chan []byte, 32),
 		replies: make(chan syncFrame, 1), busy: make(chan struct{}, 1)}

@@ -149,6 +149,7 @@ func TestBluetoothSyncFailover(t *testing.T) {
 	src := syncFollower(deskSony)
 	src.state = State{Kind: "sony", Status: "connected", Battery: &Battery{Level: 37}}
 	src.link = &fakeHeadset{inbox: make(chan []byte, 1)}
+	src.local = laptop
 	hub := testMember(t, src, true, code)
 	conn := testLink(t, hub, client)
 	waitUntil(t, func() bool {
@@ -157,11 +158,101 @@ func TestBluetoothSyncFailover(t *testing.T) {
 		v := state(h)
 		return v.Battery != nil && v.Battery.Level == 37
 	})
+	data, _ := h.snapshotJSON()
+	var v struct{ Controller string }
+	if json.Unmarshal(data, &v); v.Controller != laptop {
+		t.Fatalf("controller %q not shared with the group", v.Controller)
+	}
 	conn.Close()
 	waitUntil(t, func() bool { client.reconcile(); return h.current() != nil && state(h).Status == "connected" })
 	if state(h).Battery.Level != 80 {
 		t.Fatal("stale status after local takeover")
 	}
+}
+
+// While the group's own host is offline, the next desktop hosts the group
+// and steps down as soon as the host is back.
+func TestBluetoothSyncStandIn(t *testing.T) {
+	desktopFakes(t)
+	code := newSyncCode(laptop)
+	hub := testMember(t, syncFollower(deskSony), true, code)
+	member := testMember(t, syncFollower(deskSony), false, code)
+	g := member.owner
+	hub.address, member.address, member.upstream = laptop, laptop, laptop
+	g.cfg.Sync = &syncConfig{Code: code}
+	hub.owner.groups.self = groupMember{ID: "hub", Name: "Laptop", Address: laptop, Platform: "windows"}
+	g.groups.self = groupMember{ID: "mac", Name: "Mac", Address: phone, Platform: "darwin"}
+	testLink(t, hub, member)
+	waitUntil(t, func() bool {
+		hub.reconcile()
+		member.reconcile()
+		g.edit.Lock()
+		defer g.edit.Unlock()
+		return slices.Equal(g.cfg.Sync.Hosts, []string{phone}) && g.cfg.Sync.Plan != nil
+	})
+	if c := loadConfig().Sync; c == nil || !slices.Equal(c.Hosts, []string{phone}) {
+		t.Fatal("stand-in order not saved")
+	}
+
+	oldDial, oldListen, oldHost, oldAfter, oldEvery := dialGroup, listenGroup, hostAddress, failoverAfter, probeEvery
+	t.Cleanup(func() {
+		dialGroup, listenGroup, hostAddress, failoverAfter, probeEvery = oldDial, oldListen, oldHost, oldAfter, oldEvery
+	})
+	failoverAfter, probeEvery = 0, 20*time.Millisecond
+	hostAddress = func() string { return phone }
+	const offline, stranger, back = 0, 1, 2
+	var laptopState, listening atomic.Int32
+	dialGroup = func(addr string, _ [16]byte) (io.ReadWriteCloser, error) {
+		if addr != laptop || laptopState.Load() == offline {
+			return nil, errors.New("offline")
+		}
+		a, b := net.Pipe()
+		if laptopState.Load() == stranger {
+			a.Close() // accepts the channel, but not this group's TLS
+		} else {
+			go hub.serve(a)
+		}
+		return b, nil
+	}
+	listenGroup = func(ctx context.Context, _ func(io.ReadWriteCloser)) error {
+		listening.Add(1)
+		defer listening.Add(-1)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	status := func() syncStatus {
+		g.mu.RLock()
+		defer g.mu.RUnlock()
+		return g.syncStatus()
+	}
+	g.edit.Lock()
+	g.stopSync()
+	g.startSync()
+	g.edit.Unlock()
+	waitUntil(t, func() bool { return status().StandIn && listening.Load() == 1 })
+	if st := status(); st.Mode != "join" || st.Code != "" {
+		t.Fatalf("stand-in presented itself as the group host: %+v", st)
+	}
+	g.edit.Lock()
+	_, _, editable, problem := g.groupInputs(groupMember{ID: "mac"})
+	_, err := g.groupHost()
+	g.edit.Unlock()
+	if editable || problem != standInNotice || err == nil {
+		t.Fatal("stand-in allowed broadcast group edits")
+	}
+	g.mu.RLock()
+	first := g.syncing
+	g.mu.RUnlock()
+	laptopState.Store(stranger)
+	time.Sleep(10 * probeEvery)
+	g.mu.RLock()
+	replaced := g.syncing != first
+	g.mu.RUnlock()
+	if replaced {
+		t.Fatal("stood down for a computer outside the group")
+	}
+	laptopState.Store(back)
+	waitUntil(t, func() bool { st := status(); return !st.StandIn && st.Count == 1 && listening.Load() == 0 })
 }
 
 func TestBluetoothSyncNamesOutdatedMembers(t *testing.T) {

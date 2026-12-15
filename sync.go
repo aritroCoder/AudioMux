@@ -27,12 +27,17 @@ var (
 type syncConfig struct {
 	Host bool   `json:"host"`
 	Code string `json:"code"`
+	// Learned from the computer that created the group, so another desktop
+	// can stand in for it while it is offline.
+	Hosts []string       `json:"hosts,omitempty"` // the other desktops' Bluetooth addresses
+	Plan  *broadcastPlan `json:"plan,omitempty"`
 }
 
 type syncStatus struct {
 	CanHost bool   `json:"can_host"`
 	Mode    string `json:"mode,omitempty"`
 	Code    string `json:"code,omitempty"`
+	StandIn bool   `json:"stand_in,omitempty"`
 	Count   int    `json:"count"`
 	Common  int    `json:"common"`
 	Problem string `json:"problem,omitempty"`
@@ -45,16 +50,29 @@ type syncGroup struct {
 	cancel               context.CancelFunc
 	owner                *headsetGroup
 	host                 bool
+	standIn              bool // hosting while the computer that created the group is offline
 	code, address, local string
 	mu                   sync.Mutex
 	peers                []*syncPeer
 	problem              string
 	common               int
+	hosts                []string             // stand-in order after the group's own host
+	upstream             string               // the host this member is linked to
+	joined               time.Time            // when this member last had a host
 	relays               map[string]*syncPeer // elected controllers, protected by owner.edit
 	started              time.Time
 	turns                map[string]dialTurn      // outstanding grants, protected by owner.edit
 	listeners            map[*syncPeer]*groupFeed // our group's audio over Bluetooth, protected by owner.edit
 }
+
+const standInNotice = "The group host is offline. Broadcast groups can be edited when it's back."
+
+var (
+	dialGroup, listenGroup = dial, listenSync
+	// How long a desktop waits for every computer ranked above it before
+	// hosting, and how often a stand-in checks whether one of them is back.
+	failoverAfter, probeEvery = 30 * time.Second, 20 * time.Second
+)
 
 type groupFeed struct {
 	group string
@@ -66,6 +84,8 @@ type sharedState struct {
 	Lock    string   `json:"lock,omitempty"`
 	LockID  string   `json:"lock_id,omitempty"`
 	Sources []string `json:"sources,omitempty"`
+	// The controlling computer's Bluetooth address. Android can't read its own.
+	Controller string `json:"controller,omitempty"`
 }
 
 type remoteControl struct {
@@ -88,7 +108,7 @@ func validInventory(devices map[string]*sharedState) bool {
 		if d == nil {
 			continue
 		}
-		if len(d.LockID) > 64 || d.Status != "connected" || (d.Kind != "sony" && d.Kind != "galaxy") || (d.Lock != "" && checkMAC(d.Lock) != nil) || len(d.Sources) > 64 || len(d.Devices) > 64 || (d.EQ != nil && len(d.EQ.Bands) > 5) {
+		if len(d.LockID) > 64 || d.Status != "connected" || (d.Kind != "sony" && d.Kind != "galaxy") || (d.Lock != "" && checkMAC(d.Lock) != nil) || (d.Controller != "" && checkMAC(d.Controller) != nil) || len(d.Sources) > 64 || len(d.Devices) > 64 || (d.EQ != nil && len(d.EQ.Bands) > 5) {
 			return false
 		}
 		for _, mac := range d.Sources {
@@ -131,8 +151,8 @@ func (g *headsetGroup) syncStatus() syncStatus {
 	if s := g.syncing; s != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		v.Mode = "join"
-		if s.host {
+		v.Mode, v.StandIn = "join", s.standIn
+		if s.host && !s.standIn {
 			v.Mode = "host"
 			v.Code = s.code
 		}
@@ -214,18 +234,130 @@ func (g *headsetGroup) startSync() {
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s := &syncGroup{owner: g, host: c.Host, address: addr, code: c.Code, ctx: ctx, cancel: cancel, started: time.Now()}
 	for _, h := range g.all() {
 		h.mu.Lock()
 		h.coordinated = true
 		h.mu.Unlock()
 	}
+	g.launchSync(addr, c.Code, c.Host, false, c.Hosts)
+}
+
+// Caller holds g.edit.
+func (g *headsetGroup) launchSync(address, code string, host, standIn bool, hosts []string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	now := time.Now()
+	s := &syncGroup{owner: g, host: host, standIn: standIn, address: address, code: code, hosts: hosts,
+		ctx: ctx, cancel: cancel, started: now, joined: now}
 	g.mu.Lock()
 	g.syncing = s
 	g.mu.Unlock()
 	go s.run()
 	go s.connect()
+}
+
+// Restart the group as a stand-in host, or as a member again, without
+// releasing the headsets it coordinates.
+func (g *headsetGroup) switchRole(old *syncGroup, standIn bool) {
+	g.edit.Lock()
+	defer g.edit.Unlock()
+	if g.syncing != old || g.closed || old.ctx.Err() != nil {
+		return
+	}
+	old.cancel()
+	old.feed(nil, "")
+	old.mu.Lock()
+	hosts := old.hosts
+	old.mu.Unlock()
+	g.launchSync(old.address, old.code, standIn, standIn, hosts)
+}
+
+// The computer that created the group hosts it. While it is offline, the
+// first reachable desktop in Bluetooth address order stands in. A desktop
+// dials only the computers ranked above it. Android dials every one.
+func (s *syncGroup) ranked(self string) (above []string, standIn bool) {
+	s.mu.Lock()
+	order := append([]string{s.address}, s.hosts...)
+	s.mu.Unlock()
+	if i := slices.Index(order, self); i >= 0 {
+		return order[:i], i > 0
+	}
+	return order, false
+}
+
+func standIns(members []groupMember, known []string, host string) []string {
+	hosts := slices.Clone(known)
+	for _, m := range members {
+		addr := strings.ToUpper(m.Address)
+		if m.Platform != "android" && validMAC(addr) && addr != host && !slices.Contains(hosts, addr) {
+			hosts = append(hosts, addr)
+		}
+	}
+	slices.Sort(hosts)
+	return hosts
+}
+
+func (s *syncGroup) join(self string) error {
+	above, standIn := s.ranked(self)
+	var first error
+	for _, addr := range above {
+		if s.ctx.Err() != nil {
+			return nil
+		}
+		raw, err := dialGroup(addr, syncUUID)
+		if err == nil {
+			s.mu.Lock()
+			s.upstream = addr
+			s.mu.Unlock()
+			err = s.serve(raw)
+			s.mu.Lock()
+			s.upstream = ""
+			if !errors.Is(err, errSyncAuth) {
+				s.joined = time.Now()
+			}
+			s.mu.Unlock()
+			if !errors.Is(err, errSyncAuth) {
+				return err
+			}
+		}
+		first = cmp.Or(first, err)
+	}
+	s.mu.Lock()
+	idle := time.Since(s.joined)
+	s.mu.Unlock()
+	if standIn && idle >= failoverAfter {
+		s.owner.switchRole(s, true)
+		return nil
+	}
+	return fmt.Errorf("could not reach the group over Bluetooth. Check pairing and range (%w)", first)
+}
+
+// A stand-in steps down as soon as a computer ranked above it hosts this group again.
+func (s *syncGroup) probe() {
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-time.After(probeEvery):
+		}
+		above, _ := s.ranked(strings.ToUpper(hostAddress()))
+		for _, addr := range above {
+			if s.ctx.Err() != nil {
+				return
+			}
+			raw, err := dialGroup(addr, syncUUID)
+			if err != nil {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(s.ctx, syncTimeout)
+			_, err = s.handshake(ctx, raw, false)
+			cancel()
+			raw.Close()
+			if err == nil {
+				s.owner.switchRole(s, false)
+				return
+			}
+		}
+	}
 }
 
 func (g *headsetGroup) stopSync() {
@@ -271,24 +403,22 @@ func (s *syncGroup) connect() {
 			raw.Close()
 		}
 	}
+	if s.standIn {
+		go s.probe()
+	}
 	for s.ctx.Err() == nil {
 		var err error
-		if s.host {
-			if hostAddress() != s.address {
-				err = errors.New("turn on the original Bluetooth adapter or create a new group")
-			} else {
-				s.mu.Lock()
-				s.problem = ""
-				s.mu.Unlock()
-				err = listenSync(s.ctx, accept)
-			}
-		} else {
-			raw, e := dial(s.address, syncUUID)
-			if e == nil {
-				err = s.serve(raw)
-			} else {
-				err = fmt.Errorf("could not reach the group over Bluetooth. Check pairing and range (%w)", e)
-			}
+		self := strings.ToUpper(hostAddress())
+		switch {
+		case s.host && !s.standIn && self != s.address:
+			err = errors.New("turn on the original Bluetooth adapter or create a new group")
+		case s.host:
+			s.mu.Lock()
+			s.problem = ""
+			s.mu.Unlock()
+			err = listenGroup(s.ctx, accept)
+		default:
+			err = s.join(self)
 		}
 		if err != nil {
 			s.mu.Lock()
@@ -342,7 +472,11 @@ func (h *Headset) inventory() (string, *sharedState, string) {
 	if v.Noise != nil {
 		v.Noise = new(*v.Noise)
 	}
-	return h.address, &sharedState{State: v, Lock: h.lock, LockID: h.lockID, Sources: slices.Clone(h.blocks.Sources[h.address])}, channelInUse
+	s := &sharedState{State: v, Lock: h.lock, LockID: h.lockID, Sources: slices.Clone(h.blocks.Sources[h.address])}
+	if checkMAC(h.local) == nil {
+		s.Controller = strings.ToUpper(h.local)
+	}
+	return h.address, s, channelInUse
 }
 
 func (h *Headset) grant(token string) {
@@ -411,10 +545,15 @@ func (s *syncGroup) reconcile() {
 	var plan *broadcastPlan
 	if s.host {
 		plan = &broadcastPlan{}
-		if g.cfg.Broadcast != nil {
+		if s.standIn {
+			if g.cfg.Sync != nil && g.cfg.Sync.Plan != nil {
+				plan = g.cfg.Sync.Plan
+			}
+		} else if g.cfg.Broadcast != nil {
 			plan = g.cfg.Broadcast
 		}
 	}
+	var learned *syncConfig
 	outgoing := make(map[*syncPeer]syncFrame)
 	listen, serving := g.bluetoothListens(), g.servingGroup()
 	var feeds []*syncPeer
@@ -456,6 +595,16 @@ func (s *syncGroup) reconcile() {
 			frame.Member = &self
 		}
 		outgoing[p] = frame
+		if c := g.cfg.Sync; !s.host && c != nil && s.upstream == s.address && p.plan != nil {
+			// Keep desktops that are away now, or two of them could stand in without knowing each other.
+			hosts := standIns(p.members, c.Hosts, s.address)
+			if !slices.Equal(hosts, c.Hosts) || c.Plan == nil || c.Plan.Version != p.plan.Version {
+				next, saved := *c, p.plan.clone()
+				next.Hosts, next.Plan = hosts, &saved
+				learned = &next
+				s.hosts = hosts
+			}
+		}
 		if !s.host {
 			// Offer our IDs. The host replies only for matches.
 			for id, m := range matches {
@@ -556,10 +705,14 @@ func (s *syncGroup) reconcile() {
 	s.mu.Lock()
 	s.common = common
 	s.mu.Unlock()
+	if learned != nil {
+		g.cfg.Sync = learned
+		changed = true
+	}
 	if changed {
 		if err := writeConfig(g.cfg); err != nil {
 			s.mu.Lock()
-			s.problem = "Could not save synced blocks. Check access to the settings file."
+			s.problem = "Could not save group settings. Check access to the settings file."
 			s.mu.Unlock()
 		}
 	}
@@ -698,6 +851,9 @@ func syncAction(a cmdArgs) bool {
 
 func (s *syncGroup) execute(from *syncPeer, a cmdArgs) error {
 	g := s.owner
+	if a.Action == "broadcast" && s.standIn {
+		return errors.New(standInNotice)
+	}
 	if a.Action == "broadcast" && s.host {
 		g.edit.Lock()
 		defer g.edit.Unlock()

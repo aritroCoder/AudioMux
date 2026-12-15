@@ -392,12 +392,22 @@ func (g *headsetGroup) groupInputs(self groupMember) (plan broadcastPlan, member
 				add(*p.member)
 			}
 		}
+		if s.standIn {
+			plan = broadcastPlan{}
+			if c := g.cfg.Sync; c != nil && c.Plan != nil {
+				plan = c.Plan.clone()
+			}
+			return plan, members, false, standInNotice
+		}
 		return plan, members, true, s.outdated()
 	}
 	for _, p := range s.peers {
 		if p.ctx.Err() == nil && p.plan != nil {
 			for _, m := range p.members {
 				add(m)
+			}
+			if s.upstream != s.address {
+				return p.plan.clone(), members, false, standInNotice
 			}
 			return p.plan.clone(), members, true, s.outdated()
 		}
@@ -781,6 +791,9 @@ func (g *headsetGroup) groupHost() (*syncPeer, error) {
 	g.mu.RLock()
 	s := g.syncing
 	g.mu.RUnlock()
+	if s != nil && s.standIn {
+		return nil, errors.New(standInNotice)
+	}
 	if s == nil || s.host {
 		return nil, nil
 	}
