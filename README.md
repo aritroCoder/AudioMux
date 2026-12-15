@@ -83,7 +83,7 @@ A device doesn't need to be connected to the source. If the source is connected 
 
 #### Capturing the source's audio
 
-To send one computer's audio to several devices at once, choose a **Capture source** in **Settings → Playback** on that computer. AudioMux captures it only while that computer's group is active. **Stop** in the banner or tray turns the group off. Sound sent to the selected output can include notifications, meetings and other apps. Audiomux processes the stereo samples locally and saves no audio. Without a capture source, locked Sony headsets still play the computer's own output.
+To send one computer's audio to several devices at once, choose a **Sound output to copy** under **Settings → Playback → Audio source for groups** on that computer. AudioMux copies it only while that computer's group is active. **Stop** in the banner or tray turns the group off. Sound sent to the selected output can include notifications, meetings and other apps. Audiomux processes the stereo samples locally and saves no audio. Without an audio source chosen, locked Sony headsets still play the computer's own output.
 
 **For private listening use a virtual output.** A physical device chosen as the source still receives sound directly from the OS, regardless of the group, playback lock, volume or mute. Audiomux labels it **Direct** and prevents a second copy from feeding back into it. **Routed** means audiomux opened a stream to that device. A headset locked to another source is excluded from forwarding. Headsets stay registered in system settings so the audio service can reopen their outputs.
 

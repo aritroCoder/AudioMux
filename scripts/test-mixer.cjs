@@ -225,6 +225,7 @@ async function run() {
     assert.equal(await page.locator('[data-device="' + speaker + '"] .tags').textContent(), "Not lockable");
     await page.click('#mapNodes .plus[data-new="' + self + '"]');
     assert.equal(await page.inputValue("#groupSource"), self);
+    assert.match(await page.textContent("#groupSourceNote"), /Audio source for groups.*this computer/);
     await page.fill("#groupName", "Desk");
     await page.check('#groupDevices input[value="' + sony + '"]');
     await page.check('#groupDevices input[value="' + buds + '"]');
@@ -250,6 +251,7 @@ async function run() {
     delete studioMember.devices[0].route;
     await page.click("#newGroup");
     assert.deepEqual(await page.locator("#groupSource option").allTextContents(), ["Studio Mac"]);
+    assert.match(await page.textContent("#groupSourceNote"), /Audio source for groups.*Studio Mac/);
     assert.equal(await page.isDisabled('#groupDevices input[value="' + sony + '"]'), true);
     await page.click("#cancelGroup");
     // An edit based on an old plan is refused and the switch flips back.

@@ -412,6 +412,8 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   .field legend { padding:0; margin-bottom:6px; }
   .field input, .field select { height:38px; border-radius:10px; border:1px solid var(--line); background:var(--paper); padding:0 10px; font-weight:500; width:100%; }
   .field input:focus { border-color:var(--solid); outline:0; }
+  .fieldNote { font-size:12.5px; font-weight:400; color:var(--muted); line-height:1.45; }
+  .fieldNote b { color:var(--soft); font-weight:600; }
   #groupDevices { display:grid; gap:2px; max-height:min(300px,38vh); overflow:auto; border:1px solid var(--line); border-radius:12px; background:var(--paper); padding:4px; }
   #groupDevices label { display:flex; align-items:center; gap:10px; padding:8px; border-radius:9px; font-weight:550; color:var(--text); cursor:pointer; overflow-wrap:anywhere; }
   #groupDevices label:hover { background:var(--low); }
@@ -757,7 +759,11 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   <form id="groupForm">
     <h3 id="editorTitle">New group</h3>
     <label class="field">Name<input type="text" id="groupName" maxlength="40" required placeholder="Living room" autocomplete="off"></label>
-    <label class="field">Plays from<select id="groupSource" required></select></label>
+    <div class="field">
+      <label for="groupSource">Plays from</label>
+      <select id="groupSource" required></select>
+      <p class="fieldNote" id="groupSourceNote"></p>
+    </div>
     <fieldset class="field"><legend>Audio devices</legend><div id="groupDevices"></div></fieldset>
     <label class="opt"><span>Active<small>Lock its devices to the source computer now.</small></span><input type="checkbox" class="switch" id="groupActive"></label>
     <label class="opt"><span>Exclusive<small>Disconnect other phones and computers from lockable headsets while the group is active.</small></span><input type="checkbox" class="switch" id="groupExclusive"></label>
@@ -831,11 +837,11 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
         <div class="prefCard" id="hfSetting" hidden>
           <div class="opt"><label class="lbl" for="hfEnabled">Hands-free during Lock<small id="hfNote"></small></label><input type="checkbox" class="switch" id="hfEnabled"></div>
         </div>
-        <section id="routing" data-terms="broadcast group capture share mix mixer volume delay" hidden aria-labelledby="routeTitle">
-          <h3 id="routeTitle">Broadcast audio</h3>
+        <section id="routing" data-terms="broadcast group audio source capture share mix mixer volume delay" hidden aria-labelledby="routeTitle">
+          <h3 id="routeTitle">Audio source for groups<small>Choose which sound output on this computer AudioMux copies to the devices in a group. Turn sharing on or off in Groups.</small></h3>
           <div class="prefCard prefBody">
             <p id="routeIntro"></p>
-            <label for="routeSource" class="lbl">Capture source</label>
+            <label for="routeSource" class="lbl">Sound output to copy</label>
             <select id="routeSource"></select>
             <div class="routeButtons">
               <button class="pill sm solid" id="startRoute">Save source</button>
@@ -849,7 +855,7 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
             <p id="routeHint" role="status"></p>
             <p id="routeWarning" hidden></p>
           </div>
-          <h3>Device levels</h3>
+          <h3>Device levels<small>Adjust each device’s volume or add a short delay so devices stay in sync without echo.</small></h3>
           <div class="prefCard">
             <div id="mixDevices"></div>
             <p id="mixEmpty" hidden>Add audio devices to this computer’s broadcast group to adjust their volume and delay.</p>
@@ -1165,17 +1171,17 @@ function renderPlayback() {
   const outputs = Object.entries(p.outputs || {});
   const count = outputs.filter(([,v]) => v === "Routed" || v === "Direct").length;
   const issue = outputs.some(([,status]) => !["Direct","Routed","Standby","Locked to another source"].includes(status));
-  const summary = p.error || (!p.capture ? "No capture source. Lockable headsets still play this computer’s audio."
+  const summary = p.error || (!p.capture ? "No audio source chosen. Lockable headsets still play this computer’s audio."
     : count ? count + (count === 1 ? " device" : " devices") + (issue ? " · Check settings" : "") : "Waiting for its audio devices");
   $("#routeSummary b").textContent = mine ? "Broadcasting “" + mine.name + "”" : "Broadcasting";
   $("#routeSummary span").textContent = summary;
   if (!settingsOpen) return;
   if (!routeLoaded) loadOutputs();
   const linux=p.platform==="linux", mac=p.platform==="darwin", win=!linux&&!mac;
-  $("#routeIntro").textContent = (linux ? "AudioMux creates the audiomux virtual output while this computer broadcasts. Choose it in your sound settings." :
-    mac ? "Choose BlackHole 2ch as the Mac output. Allow audio input access for this virtual loopback. Physical microphones are excluded." :
-    "Select the stereo output your apps play through. For per-app routing, choose that output for individual apps in Volume Mixer.") +
-    " This computer captures it only while its broadcast group is active, including calls and notifications on this output.";
+  $("#routeIntro").textContent = (linux ? "Save the audiomux virtual output here. It appears in your system sound settings while this computer’s group is on. Pick it there." :
+    mac ? "Pick BlackHole 2ch here and as your Mac’s sound output, then select Save source. Allow audio input access when prompted (physical microphones are never used)." :
+    "Pick the sound output your apps play through, then select Save source. To share only some apps, pick a virtual cable here and send just those apps to it in App volume mixer.") +
+    " AudioMux copies sound from it only while this computer’s group is turned on in Groups (including calls and notifications).";
   $("#appMixer").hidden = $("#windowsCable").hidden = !win;
   $("#appRouting").hidden = !linux || !active;
   if (!active) $("#appRouting").open = false;
@@ -1283,7 +1289,7 @@ function deviceState(d, g, M) {
   const route = d.route[g.source], waiting = Object.entries(d.route).find(([id]) => id !== g.source);
   if (waiting && !d.on.includes(g.source)) return {line: "idle", text: cap(M.nameOf(waiting[0])) + " · " + waiting[1]};
   if (d.on.includes(g.source)) return {line: "idle", text: route && route !== "Standby" ? route
-    : src?.capture ? "Connected · Waiting for audio" : "Connected · No capture source"};
+    : src?.capture ? "Connected · Waiting for audio" : "Connected · No audio source chosen"};
   if (where.length) return {line: "idle", text: on + (d.kind === "sony" ? " · Switching to " : " · Connect it to ") + from};
   return {line: "gone", text: "Offline"};
 }
@@ -1314,7 +1320,7 @@ function renderGroups() {
     const name = m?.name || memberNames.get(id) || "Offline computer", key = esc(id);
     const sub = !m ? (g?.active && g.release ? `Offline · Releasing in ${g.release} s` : "Offline")
       : (self ? "This computer" : "Online") + (android ? " · Can’t broadcast" : "");
-    const fix = self && g?.active && !m.capture && primary.playback ? '<span class="tags"><button data-goto-playback data-key="cap">Choose a capture source</button></span>' : "";
+    const fix = self && g?.active && !m.capture && primary.playback ? '<span class="tags"><button data-goto-playback data-key="cap">Choose audio source</button></span>' : "";
     const add = edit && m && !android && !g ? `<button class="plus" data-new="${key}" data-key="new:${key}" title="New group from ${esc(name)}" aria-label="New group from ${esc(name)}">${ICONS.plus}</button>` : "";
     const [ok, cls] = match(MAP.src, y, name);
     nodes.push(`<div class="node src${cls}" style="${box(MAP.src, y, MAP.srcW)}">
@@ -1450,6 +1456,7 @@ function openEditor(id, preset = {}) {
     options = `<option value="${esc(draft.source)}">${esc(memberNames.get(draft.source) || "Offline computer")} (offline)</option>` + options;
   $("#groupSource").innerHTML = options || '<option value="">No computer is free to broadcast</option>';
   $("#groupSource").value = draft.source;
+  updateGroupSourceNote();
   const list = [...M.devices.values()].sort((a, b) => b.on.length - a.on.length || a.name.localeCompare(b.name));
   $("#groupDevices").innerHTML = list.map(d => {
     const other = M.owner.get(d.address), busy = !!other && other.id !== draft.id;
@@ -1463,6 +1470,12 @@ function openEditor(id, preset = {}) {
   const dialog = $("#groupEditor");
   dialog.append($("#toast"));
   dialog.showModal();
+}
+function updateGroupSourceNote() {
+  const v = G(), id = $("#groupSource").value;
+  if (!v) return;
+  const where = id === v.self ? "this computer" : esc(v.members.find(m => m.id === id)?.name || "the playing computer");
+  $("#groupSourceNote").innerHTML = `The sound it plays is chosen in <b>Settings → Playback → Audio source for groups</b> on ${where}.`;
 }
 async function saveGroup(group, version) {
   const ok = await api("broadcast", {op:"save", group, version});
@@ -2013,6 +2026,7 @@ $("#deleteGroup").addEventListener("click", async () => {
   if (!confirm(`Delete “${$("#groupName").value}”? Its devices are released.`)) return;
   if (await api("broadcast", {op:"delete", code:editing.id, version:editing.version})) $("#groupEditor").close();
 });
+$("#groupSource").addEventListener("change", updateGroupSourceNote);
 $("#cancelGroup").addEventListener("click", () => $("#groupEditor").close());
 $("#groupEditor").addEventListener("close", () => document.body.append($("#toast")));
 $("#appRouting").addEventListener("toggle",e=>{if(e.currentTarget.open)scanApps();});
