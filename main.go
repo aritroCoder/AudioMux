@@ -263,7 +263,7 @@ func (g *headsetGroup) handler() http.Handler {
 		})
 	}
 	mux.HandleFunc("GET /api/update", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, g.updateInfo())
+		writeJSON(w, 200, g.updateInfo(r.URL.Query().Has("check")))
 	})
 	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"start_on_boot": startOnBoot()})

@@ -87,6 +87,10 @@ func TestUpdateCheckAndChannel(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("asked GitHub %d times, want 1 cached answer", calls.Load())
 	}
+	srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "http://127.0.0.1/api/update?check", nil))
+	if calls.Load() != 2 {
+		t.Fatalf("Check now asked GitHub %d times in total, want 2", calls.Load())
+	}
 	post(cmdArgs{Action: "theme", Theme: "dark"})
 	if c := loadConfig(); c.UpdateChannel != "preview" || c.Theme != "dark" {
 		t.Fatalf("saved channel %q, theme %q", c.UpdateChannel, c.Theme)

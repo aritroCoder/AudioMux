@@ -366,7 +366,8 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
   #updateBanner p { flex:1; margin:0; overflow-wrap:anywhere; }
   #updateNote { display:block; color:var(--muted); }
   a.pill { text-decoration:none; }
-  .opt [data-update] { margin-left:auto; }
+  .opt [data-update], #checkUpdate { margin-left:auto; flex:none; }
+  #updateChannel { flex:none; }
   #routeSummary { text-align:left; overflow-wrap:anywhere; }
   #routeSummary b { color:var(--green); }
   #routeSummary span { display:block; color:var(--muted); }
@@ -854,9 +855,10 @@ document.documentElement.classList.toggle("dark", savedTheme ? savedTheme === "d
               <label class="lbl" for="boot">Start at sign-in<small>Open AudioMux in the background when you sign in.</small></label>
               <input type="checkbox" class="switch" id="boot">
             </div>
-            <div class="opt" data-terms="update upgrade version release download preview stable channel">
+            <div class="opt" data-terms="update upgrade version release download preview stable channel check">
               <label class="lbl" for="updateChannel">Updates<small id="updateStatus">Checking for updates…</small></label>
               <a class="pill" data-update hidden>Download</a>
+              <button class="pill" id="checkUpdate" type="button" hidden>Check now</button>
               <select id="updateChannel"><option value="stable">Stable</option><option value="preview">Preview</option></select>
             </div>
           </div>
@@ -2272,9 +2274,9 @@ $("#trayPower").addEventListener("click", (e) => { // two presses instead of con
 
 // ---- updates ----
 let update = {}, dismissedUpdate = "";
-async function loadUpdate() {
+async function loadUpdate(check) {
   try {
-    const response = await fetch("/api/update");
+    const response = await fetch(check ? "/api/update?check" : "/api/update");
     if (!response.ok) return;
     update = await response.json();
   } catch { return; }
@@ -2290,6 +2292,7 @@ function renderUpdate() {
     a.href = url || "";
     a.hidden = !latest;
   }
+  $("#checkUpdate").hidden = !version || version === "dev" || !!latest;
   $("#updateVersion").textContent = latest || "";
   $("#updateNote").textContent = latest?.includes("-") ? "Preview release. You have " + version + "." : "You have " + version + ".";
   $("#updateBanner").hidden = TRAY || !latest || latest === dismissedUpdate;
@@ -2298,6 +2301,14 @@ document.addEventListener("click", e => {
   if (!e.target.closest("[data-update]") || !$("#androidOutput").hidden) return; // Android opens release links itself
   e.preventDefault();
   api("open_update");
+});
+$("#checkUpdate").addEventListener("click", async e => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  $("#updateStatus").textContent = "Checking for updates…";
+  await loadUpdate(true);
+  renderUpdate(); // restores the status if the check failed
+  b.disabled = false;
 });
 $("#dismissUpdate").addEventListener("click", () => {
   dismissedUpdate = update.latest;

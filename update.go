@@ -42,11 +42,12 @@ type release struct {
 	Prerelease bool   `json:"prerelease"`
 }
 
-func releases() ([]release, error) {
+// force skips the cache, for the user's own "Check now".
+func releases(force bool) ([]release, error) {
 	c := &releaseCache
 	c.Lock()
 	defer c.Unlock()
-	if time.Now().Before(c.next) {
+	if !force && time.Now().Before(c.next) {
 		return c.list, c.err
 	}
 	list, err := fetchReleases()
@@ -89,12 +90,12 @@ func updateChannel(saved string) string {
 	return "stable"
 }
 
-func checkUpdate(channel string) updateInfo {
+func checkUpdate(channel string, force bool) updateInfo {
 	info := updateInfo{Version: version, Channel: channel}
 	if _, _, ok := parseVersion(version); !ok {
 		return info
 	}
-	list, err := releases()
+	list, err := releases(force)
 	if tag := newestRelease(list, channel == "preview"); tag != "" && compareVersions(tag[1:], version) > 0 {
 		info.Latest, info.URL = tag[1:], releasesPage+tag
 	} else if err != nil {
@@ -160,15 +161,15 @@ func compareVersions(a, b string) int {
 	})
 }
 
-func (g *headsetGroup) updateInfo() updateInfo {
+func (g *headsetGroup) updateInfo(force bool) updateInfo {
 	g.edit.Lock()
 	channel := updateChannel(g.cfg.UpdateChannel)
 	g.edit.Unlock()
-	return checkUpdate(channel)
+	return checkUpdate(channel, force)
 }
 
 func (g *headsetGroup) openUpdate() error {
-	info := g.updateInfo()
+	info := g.updateInfo(false)
 	if info.URL == "" {
 		return errors.New("no update is available")
 	}
