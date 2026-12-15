@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -17,7 +18,11 @@ import (
 	"time"
 )
 
-var errSyncLost = errors.New("Bluetooth sync interrupted. Check the headset before retrying")
+var (
+	errSyncLost        = errors.New("Bluetooth sync interrupted. Check the headset before retrying")
+	errControlMoved    = errors.New("The computer controlling this headset changed or lost its link. Try again in a moment")
+	errSyncUnavailable = errors.New("command unavailable over Bluetooth sync") // older builds send this exact text
+)
 
 type syncConfig struct {
 	Host bool   `json:"host"`
@@ -131,9 +136,29 @@ func (g *headsetGroup) syncStatus() syncStatus {
 			v.Mode = "host"
 			v.Code = s.code
 		}
-		v.Count, v.Common, v.Problem = len(s.peers), s.common, s.problem
+		v.Count, v.Common, v.Problem = len(s.peers), s.common, cmp.Or(s.problem, s.outdated())
 	}
 	return v
+}
+
+// Caller holds s.mu.
+func (s *syncGroup) outdated() string {
+	var older []string
+	for _, p := range s.peers {
+		if p.ctx.Err() != nil || !p.received {
+			continue
+		}
+		if p.protocol > syncProtocol {
+			return "Update AudioMux on this computer: " + p.name() + " runs a newer version."
+		}
+		if p.protocol < syncProtocol {
+			older = append(older, p.name())
+		}
+	}
+	if len(older) == 0 {
+		return ""
+	}
+	return "Update AudioMux on " + strings.Join(older, ", ") + ": older versions can't use every group feature."
 }
 
 // All lifecycle changes and controller handoffs are serialized with
@@ -421,7 +446,7 @@ func (s *syncGroup) reconcile() {
 		}
 		out := make(map[string]*sharedState)
 		turns := make(map[string]string)
-		frame := syncFrame{Inventory: true, Devices: out, Locks: make(map[string]lockSignal), Coordinated: true, Turns: turns, Audio: 1, Listen: listen}
+		frame := syncFrame{Inventory: true, Devices: out, Locks: make(map[string]lockSignal), Coordinated: true, Turns: turns, Audio: 1, Listen: listen, Protocol: syncProtocol}
 		if serving != "" && p.hears && slices.Contains(p.listen, serving) {
 			feeds = append(feeds, p)
 		}
@@ -682,7 +707,7 @@ func (s *syncGroup) execute(from *syncPeer, a cmdArgs) error {
 		return g.editGroupsLocked(a)
 	}
 	if !syncAction(a) || checkMAC(a.Address) != nil {
-		return errors.New("command unavailable over Bluetooth sync")
+		return errSyncUnavailable
 	}
 	g.edit.Lock()
 	if g.syncing != s || from.ctx.Err() != nil {
@@ -695,31 +720,31 @@ func (s *syncGroup) execute(from *syncPeer, a cmdArgs) error {
 	s.mu.Unlock()
 	if !shared {
 		g.edit.Unlock()
-		return errSyncLost
+		return errControlMoved
 	}
 	if via := s.relays[id]; via != nil {
 		g.edit.Unlock()
 		if via == from {
-			return errSyncLost
+			return errControlMoved
 		}
 		return via.request(a)
 	}
 	h, err := g.lookup(a.Address)
 	if err != nil {
 		g.edit.Unlock()
-		return errSyncLost
+		return errControlMoved
 	}
 	h.mu.Lock()
 	direct := h.address == a.Address && h.enabled && h.link != nil && h.state.Status == "connected"
 	h.mu.Unlock()
 	defer g.edit.Unlock()
 	if !direct {
-		return errSyncLost
+		return errControlMoved
 	}
 	switch a.Action {
 	case "lock":
 		if len(a.Code) > 64 {
-			return errSyncLost
+			return errors.New("invalid lock request")
 		}
 		return h.applyLock(a.MAC, true, a.Code)
 	case "block_source":

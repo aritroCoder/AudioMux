@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -160,6 +161,70 @@ func TestBluetoothSyncFailover(t *testing.T) {
 	waitUntil(t, func() bool { client.reconcile(); return h.current() != nil && state(h).Status == "connected" })
 	if state(h).Battery.Level != 80 {
 		t.Fatal("stale status after local takeover")
+	}
+}
+
+func TestBluetoothSyncNamesOutdatedMembers(t *testing.T) {
+	desktopFakes(t)
+	code := newSyncCode(laptop)
+	hub := testMember(t, syncFollower(deskBuds), true, code)
+	client := testMember(t, syncFollower(deskSony), false, code)
+	testLink(t, hub, client)
+	waitUntil(t, func() bool {
+		hub.reconcile()
+		client.reconcile()
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return len(hub.peers) == 1 && hub.peers[0].received
+	})
+	if p := hub.owner.syncStatus().Problem + client.owner.syncStatus().Problem; p != "" {
+		t.Fatal("matching versions reported a problem:", p)
+	}
+	s := &syncGroup{host: true}
+	older := &syncPeer{group: s, ctx: context.Background(), received: true, member: &groupMember{Name: "Desk"}}
+	s.peers = []*syncPeer{older}
+	if p := s.outdated(); !strings.Contains(p, "Update AudioMux on Desk") {
+		t.Fatal("older member not named:", p)
+	}
+	older.protocol = syncProtocol + 1
+	if p := s.outdated(); !strings.Contains(p, "Update AudioMux on this computer") {
+		t.Fatal("newer member did not ask for an update here:", p)
+	}
+}
+
+// A slow host or an impatient retry must not tear down the group.
+func TestBluetoothSyncSlowCommandKeepsLink(t *testing.T) {
+	desktopFakes(t)
+	code := newSyncCode(laptop)
+	hub := testMember(t, makeController(config{Address: deskSony, AutoReconnect: new(false)}, true), true, code)
+	client := testMember(t, syncFollower(deskSony), false, code)
+	testLink(t, hub, client)
+	waitUntil(t, func() bool {
+		hub.reconcile()
+		client.reconcile()
+		return state(client.owner.current).Status == "connected"
+	})
+	noise := cmdArgs{Address: deskSony, Action: "noise", Mode: "ambient", Level: 3}
+	if err := client.owner.command(noise); err != nil {
+		t.Fatal(err)
+	}
+	old := syncRequestTimeout
+	syncRequestTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { syncRequestTimeout = old })
+	hub.owner.edit.Lock()
+	unlock := sync.OnceFunc(hub.owner.edit.Unlock)
+	t.Cleanup(unlock)
+	if err := client.owner.command(noise); !errors.Is(err, errSyncTimeout) {
+		t.Fatal("expected a timeout:", err)
+	}
+	if err := client.owner.command(noise); !errors.Is(err, errSyncBusy) {
+		t.Fatal("retried before the host answered:", err)
+	}
+	unlock()
+	syncRequestTimeout = old
+	waitUntil(t, func() bool { return client.owner.command(noise) == nil })
+	if client.owner.syncStatus().Count != 1 {
+		t.Fatal("slow command dropped the group link")
 	}
 }
 

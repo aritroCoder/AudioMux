@@ -392,14 +392,14 @@ func (g *headsetGroup) groupInputs(self groupMember) (plan broadcastPlan, member
 				add(*p.member)
 			}
 		}
-		return plan, members, true, ""
+		return plan, members, true, s.outdated()
 	}
 	for _, p := range s.peers {
 		if p.ctx.Err() == nil && p.plan != nil {
 			for _, m := range p.members {
 				add(m)
 			}
-			return p.plan.clone(), members, true, ""
+			return p.plan.clone(), members, true, s.outdated()
 		}
 	}
 	if len(s.peers) > 0 {

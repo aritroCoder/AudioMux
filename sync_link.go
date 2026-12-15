@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -26,6 +27,14 @@ var syncUUID = [16]byte{0xd7, 0x0a, 0xa4, 0x24, 0x8d, 0xfe, 0x47, 0x3b, 0xb1, 0x
 const (
 	syncTimeout  = 8 * time.Second
 	maxSyncFrame = 64 << 10
+	// Raise when members need each other's new sync behavior. Older builds omit it.
+	syncProtocol = 1
+)
+
+var (
+	syncRequestTimeout = 20 * time.Second
+	errSyncTimeout     = errors.New("The other computer didn't answer in time. Try again")
+	errSyncBusy        = errors.New("The other computer is still finishing the previous command. Try again")
 )
 
 // Native RFCOMM streams unblock reads on Close. The watchdog also covers
@@ -61,8 +70,9 @@ type syncFrame struct {
 	Plan    *broadcastPlan `json:"plan,omitempty"`
 	// Peers that accept audio frames list the groups they want over
 	// Bluetooth. The host lists what it and its other clients want.
-	Audio  int      `json:"audio,omitempty"`
-	Listen []string `json:"listen,omitempty"`
+	Audio    int      `json:"audio,omitempty"`
+	Listen   []string `json:"listen,omitempty"`
+	Protocol int      `json:"protocol,omitempty"`
 	// An empty inventory must invalidate all previously received state.
 	Inventory bool     `json:"inventory,omitempty"`
 	Command   *cmdArgs `json:"command,omitempty"`
@@ -93,6 +103,21 @@ type syncPeer struct {
 	plan        *broadcastPlan
 	hears       bool // accepts audio frames
 	listen      []string
+	protocol    int
+	waiting     uint64 // the unanswered request, which may have timed out
+}
+
+// Caller holds group.mu.
+func (p *syncPeer) name() string {
+	switch {
+	case p.member != nil && p.member.Name != "":
+		return p.member.Name
+	case len(p.members) > 0 && p.members[0].Name != "": // the host lists itself first
+		return p.members[0].Name
+	case p.group.host:
+		return "a group member"
+	}
+	return "the group host"
 }
 
 func (p *syncPeer) sendAudio(frame []byte) {
@@ -108,15 +133,32 @@ func (p *syncPeer) request(a cmdArgs) error {
 	if p.ctx.Err() != nil {
 		return errSyncLost
 	}
+	s := p.group
+	s.mu.Lock()
+	if p.waiting != 0 {
+		// Older peers drop the link on overlapping commands.
+		s.mu.Unlock()
+		return errSyncBusy
+	}
+	select {
+	case <-p.replies: // the late answer to a request that timed out
+	default:
+	}
 	p.next++
+	p.waiting = p.next
+	s.mu.Unlock()
 	if !p.send(syncFrame{ID: p.next, Command: &a}) {
 		return errSyncLost
 	}
 	select {
 	case reply := <-p.replies:
-		if reply.ID != p.next {
-			p.cancel()
-			return errSyncLost
+		if reply.Error == errSyncUnavailable.Error() {
+			s.mu.Lock()
+			older, name := p.protocol < syncProtocol, p.name()
+			s.mu.Unlock()
+			if older {
+				return fmt.Errorf("Update AudioMux on %s to use this in the group", name)
+			}
 		}
 		if reply.Error != "" {
 			return errors.New(reply.Error)
@@ -124,9 +166,8 @@ func (p *syncPeer) request(a cmdArgs) error {
 		return nil
 	case <-p.ctx.Done():
 		return errSyncLost
-	case <-time.After(20 * time.Second):
-		p.cancel()
-		return errSyncLost
+	case <-time.After(syncRequestTimeout):
+		return errSyncTimeout
 	}
 }
 
@@ -162,13 +203,19 @@ func (p *syncPeer) receive(f syncFrame) bool {
 			p.send(reply)
 		}()
 	case f.ID != 0:
-		select {
-		case p.replies <- f:
-		default:
+		s := p.group
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if f.ID != p.waiting {
 			return false
 		}
+		p.waiting = 0
+		select {
+		case p.replies <- f: // request drained the buffer before sending
+		default:
+		}
 	case f.Inventory:
-		if !validInventory(f.Devices) || len(f.Turns) > 64 || len(f.Locks) > 64 {
+		if !validInventory(f.Devices) || len(f.Turns) > 64 || len(f.Locks) > 64 || f.Protocol < 0 {
 			return false
 		}
 		for id, signal := range f.Locks {
@@ -198,7 +245,7 @@ func (p *syncPeer) receive(f syncFrame) bool {
 		p.locks, p.refreshed = f.Locks, time.Now()
 		p.turns, p.coordinated, p.received = f.Turns, f.Coordinated, true
 		p.member, p.members, p.plan = f.Member, f.Members, f.Plan
-		p.hears, p.listen = f.Audio > 0, f.Listen
+		p.hears, p.listen, p.protocol = f.Audio > 0, f.Listen, f.Protocol
 		s.mu.Unlock()
 	}
 	return true

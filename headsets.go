@@ -214,7 +214,7 @@ func (g *headsetGroup) command(a cmdArgs) error {
 				return errors.New("use the controlling device for this action")
 			}
 			if a.Address != "" && a.Address != addr {
-				return errSyncLost
+				return errControlMoved
 			}
 			a.Address = addr
 			return r.via.request(a)
