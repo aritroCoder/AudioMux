@@ -41,14 +41,17 @@ func (windowsPlayback) output(address string) (string, error) {
 // headset. Those turn inactive when unplugged. A jack shared with the
 // speakers reports Speakers, so it is left out, including on motherboards
 // whose built-in sound card is USB: Windows files those under the computer.
+// Intel Smart Sound laptops enumerate USB headsets under INTELAUDIO, next to
+// the built-in speakers, which only the computer's container tells apart.
 func (windowsPlayback) wired() ([]wiredOutput, error) {
 	outputs, err := windowsOutputs()
 	machine := windows.GUID{Data4: [8]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}}
 	var list []wiredOutput
 	for _, o := range outputs {
 		const headphones, headset, display = 3, 5, 9
+		usb := o.bus == "USB" || o.bus == "INTELAUDIO"
 		jack := (o.form == headphones || o.form == headset) && !strings.HasPrefix(o.bus, "BTH")
-		if o.bus == "USB" && o.form != display && o.container != machine || jack {
+		if usb && o.form != display && o.container != machine || jack {
 			list = append(list, wiredOutput{o.Name, o.Name, o.ID})
 		}
 	}
