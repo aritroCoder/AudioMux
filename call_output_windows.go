@@ -37,6 +37,7 @@ type windowsOutput struct {
 	playbackDevice
 	container windows.GUID
 	bus       string
+	form      uint64 // EndpointFormFactor
 }
 
 func headsetOutputs(address string) (string, string, error) {
@@ -107,6 +108,7 @@ func windowsOutputs() ([]windowsOutput, error) {
 		}
 		data, _, _ := p.GetBinaryValue("{8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c},2") // PKEY_Device_ContainerId
 		bus, _, _ := p.GetStringValue("{a45c254e-df1c-4efd-8020-67d146a850e0},24")
+		form, _, _ := p.GetIntegerValue("{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},0") // PKEY_AudioEndpoint_FormFactor
 		name, _, _ := p.GetStringValue("{a45c254e-df1c-4efd-8020-67d146a850e0},14")
 		if name == "" {
 			name, _, _ = p.GetStringValue("{a45c254e-df1c-4efd-8020-67d146a850e0},2")
@@ -126,7 +128,7 @@ func windowsOutputs() ([]windowsOutput, error) {
 		if name == "" {
 			name = id
 		}
-		outputs = append(outputs, windowsOutput{playbackDevice{"{0.0.0.00000000}." + id, name}, container, strings.ToUpper(bus)})
+		outputs = append(outputs, windowsOutput{playbackDevice{"{0.0.0.00000000}." + id, name}, container, strings.ToUpper(bus), form})
 	}
 	return outputs, nil
 }

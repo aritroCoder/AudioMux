@@ -1241,7 +1241,8 @@ function renderMix(p) {
   $$(".mixDevice").forEach(row=>{
     const a=row.dataset.output, level=m.devices?.[a] || {volume:100,delay:0};
     const status = p.outputs?.[a] || (!mine?.devices.includes(a) ? "Not in this computer’s subgroup" : mine.active ? "Waiting for the device" : "Subgroup off");
-    row.querySelector("small").textContent = a.slice(-5)+" · "+status;
+    const wired = G()?.members.some(x => x.devices?.some(d => same(d.address, a) && d.wired));
+    row.querySelector("small").textContent = (wired ? "Wired" : a.slice(-5))+" · "+status;
     row.querySelector(".mixTrim").hidden = status==="Direct";
     row.querySelectorAll("input[type=range]").forEach(el=>{
       if (el.dataset.editing || el.classList.contains("pending")) return;
@@ -1364,11 +1365,12 @@ let view = "headset", mapHTML = "", mapQuery = "", mapSize = {w:0, h:0}, mapT = 
 function groupModel(v) {
   for (const m of v.members) memberNames.set(m.id, m.name);
   const members = new Map(v.members.map(m => [m.id, m])), devices = new Map(), owner = new Map();
-  const dev = a => devices.get(a) || devices.set(a, {address:a, name:"", kind:"", on:[], lock:"", route:{}}).get(a);
+  const dev = a => devices.get(a) || devices.set(a, {address:a, name:"", kind:"", wired:false, on:[], lock:"", route:{}}).get(a);
   for (const m of v.members) for (const x of m.devices || []) {
     const d = dev(x.address);
     if (!d.name && x.name !== x.address) d.name = x.name;
     d.kind ||= x.kind || "";
+    d.wired ||= !!x.wired;
     if (x.connected) d.on.push(m.id);
     if (x.control) d.lock = x.lock || "";
     if (x.route) d.route[m.id] = x.route;
@@ -1400,7 +1402,8 @@ function deviceState(d, g, M) {
   if (waiting && !d.on.includes(g.source)) return {line: "idle", text: cap(M.nameOf(waiting[0])) + " · " + waiting[1]};
   if (d.on.includes(g.source)) return {line: "idle", text: route && route !== "Standby" ? route
     : src?.capture ? "Connected · Waiting for audio" : "Connected · No audio source chosen"};
-  if (where.length) return {line: "idle", text: on + (d.kind === "sony" ? " · Switching to " : " · Connect it to ") + from};
+  if (where.length) return {line: "idle", text: on + (d.kind === "sony" ? " · Switching to "
+    : d.wired ? (src?.capture ? " · Waiting for audio from " : " · Choose an audio source on ") : " · Connect it to ") + from};
   return {line: "gone", text: "Offline"};
 }
 
@@ -1455,13 +1458,16 @@ function renderGroups() {
       items.push(`<button data-new-with="${addr}">New subgroup with this device</button>`);
     }
     if (d.kind && paired.some(p => same(p.address, d.address))) items.push(`<button data-open="${addr}">Show controls</button>`);
-    const menu = items.length ? `<details class="more" data-key="more:${addr}"><summary aria-label="Options for ${name}">${ICONS.more}</summary><div class="menu"><code>${addr}</code>${items.join("")}</div></details>` : "";
+    // A wired headset's address is made up by AudioMux, so it isn't shown.
+    const code = d.wired ? "" : `<code>${addr}</code>`;
+    const menu = items.length ? `<details class="more" data-key="more:${addr}"><summary aria-label="Options for ${name}">${ICONS.more}</summary><div class="menu">${code}${items.join("")}</div></details>` : "";
     const plus = edit && !g ? `<button class="plus" data-plus="${addr}" data-key="plus:${addr}" title="Add ${name} to a subgroup" aria-label="Add ${name} to a subgroup">${ICONS.plus}</button>` : "";
-    const tag = d.kind === "sony" ? "" : '<span class="tags"><span title="AudioMux plays to it, but can’t stop other devices from taking it over">Not lockable</span></span>';
-    const [ok, cls] = match(MAP.dev, y, d.name, d.address, ...d.on.map(M.nameOf));
+    const tag = d.kind === "sony" ? "" : d.wired ? '<span class="tags"><span title="Plugged into a computer by cable or USB. Only that computer plays it">Wired</span></span>'
+      : '<span class="tags"><span title="AudioMux plays to it, but can’t stop other devices from taking it over">Not lockable</span></span>';
+    const [ok, cls] = match(MAP.dev, y, d.name, d.address, d.wired && "wired", ...d.on.map(M.nameOf));
     nodes.push(`<div class="node${cls}" data-device="${addr}" style="${box(MAP.dev, y, MAP.devW)}">
-      <span class="av">${d.kind === "galaxy" ? ICONS.buds : d.kind === "sony" ? ICONS.headset : ICONS.speaker}<i class="dot${d.on.length ? " connected" : ""}"></i></span>
-      <span class="tx"><b title="${name} · ${addr}">${name}</b><small title="${esc(st.text)}">${esc(st.text)}</small>${tag}</span>${menu}${plus}</div>`);
+      <span class="av">${d.kind === "galaxy" ? ICONS.buds : d.kind === "sony" || d.wired ? ICONS.headset : ICONS.speaker}<i class="dot${d.on.length ? " connected" : ""}"></i></span>
+      <span class="tx"><b title="${d.wired ? name : name + " · " + addr}">${name}</b><small title="${esc(st.text)}">${esc(st.text)}</small>${tag}</span>${menu}${plus}</div>`);
     return [st.line, ok];
   };
 
@@ -1490,7 +1496,7 @@ function renderGroups() {
   for (const m of idle) { source(m.id, yL, null); yL += step; }
   for (const d of free) { device(d, yR, null); yR += step; }
   if (!M.devices.size) {
-    nodes.push(`<div class="node empty" style="${box(MAP.dev, yR, MAP.devW)}">Pair an audio device in Bluetooth settings</div>`);
+    nodes.push(`<div class="node empty" style="${box(MAP.dev, yR, MAP.devW)}">Pair a Bluetooth audio device or plug in a wired headset</div>`);
     yR += step;
   }
 
@@ -1570,10 +1576,10 @@ function openEditor(id, preset = {}) {
   const list = [...M.devices.values()].sort((a, b) => b.on.length - a.on.length || a.name.localeCompare(b.name));
   $("#groupDevices").innerHTML = list.map(d => {
     const other = M.owner.get(d.address), busy = !!other && other.id !== draft.id;
-    const notes = [d.on.length ? "On " + d.on.map(M.nameOf).join(", ") : "Offline", d.kind !== "sony" && "Not lockable", busy && "In “" + other.name + "”"];
+    const notes = [d.on.length ? "On " + d.on.map(M.nameOf).join(", ") : "Offline", d.wired ? "Wired" : d.kind !== "sony" && "Not lockable", busy && "In “" + other.name + "”"];
     return `<label${busy ? ' class="taken"' : ""}><input type="checkbox" value="${esc(d.address)}"${draft.devices.includes(d.address) ? " checked" : ""}${busy ? " disabled" : ""}>
       <span>${esc(d.name)}<small>${esc(notes.filter(Boolean).join(" · "))}</small></span></label>`;
-  }).join("") || "<p>No audio devices found. Pair one with a group member in Bluetooth settings.</p>";
+  }).join("") || "<p>No audio devices found. Pair one with a group member in Bluetooth settings, or plug a wired headset into one.</p>";
   $("#groupActive").checked = draft.active;
   $("#groupExclusive").checked = draft.exclusive;
   $("#deleteGroup").hidden = !g;

@@ -3,7 +3,7 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
-const sony = "10:20:30:40:50:6A", buds = "10:20:30:40:50:6B", speaker = "10:20:30:40:50:6C";
+const sony = "10:20:30:40:50:6A", buds = "10:20:30:40:50:6B", speaker = "10:20:30:40:50:6C", hyperx = "06:20:30:40:50:6D";
 const paired = [
   { address: sony, kind: "sony", name: "WH-CH720N" },
   { address: buds, kind: "galaxy", name: "Buds Core" }
@@ -18,7 +18,8 @@ const broadcast = { self, version: 0, editable: true, groups: [], members: [
   ] },
   { id: studio, name: "Studio Mac", platform: "darwin", address: "00:11:22:33:44:66", devices: [
     { address: speaker, name: "Speaker <u>x</u>", connected: true },
-    { address: sony, name: "WH-CH720N", kind: "sony" }
+    { address: sony, name: "WH-CH720N", kind: "sony" },
+    { address: hyperx, name: "HyperX Cloud Core", connected: true, wired: true }
   ] }
 ] };
 
@@ -249,9 +250,12 @@ async function run() {
     assert.equal(panned.x, pinched.x + 30);
     assert.equal(await page.locator("#map.panning").count(), 0);
     await page.click("#zoomFit");
-    for (const name of ["PC", "Studio Mac", "WH-CH720N", "Buds Core", "Speaker <u>x</u>"])
+    for (const name of ["PC", "Studio Mac", "WH-CH720N", "Buds Core", "Speaker <u>x</u>", "HyperX Cloud Core"])
       assert.equal(await page.locator("#mapNodes .node b", { hasText: name }).count(), 1, name);
     assert.equal(await page.locator('[data-device="' + speaker + '"] .tags').textContent(), "Not lockable");
+    // A wired headset's address is made up, so only its name shows.
+    assert.equal(await page.locator('[data-device="' + hyperx + '"] .tags').textContent(), "Wired");
+    assert.equal(await page.locator('[data-device="' + hyperx + '"] .menu code').count(), 0);
     await page.click('#mapNodes .plus[data-new="' + self + '"]');
     // Android's Back closes the editor, then the groups view, then has nothing left to close.
     await page.evaluate(() => backStep()());

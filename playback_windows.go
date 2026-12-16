@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -34,6 +35,24 @@ func (windowsPlayback) output(address string) (string, error) {
 		return "", errors.New("Waiting for Windows stereo output")
 	}
 	return stereo, nil
+}
+
+// USB headsets, and jack endpoints Windows reports as headphones or a
+// headset. Those turn inactive when unplugged. A jack shared with the
+// speakers reports Speakers, so it is left out, including on motherboards
+// whose built-in sound card is USB: Windows files those under the computer.
+func (windowsPlayback) wired() ([]wiredOutput, error) {
+	outputs, err := windowsOutputs()
+	machine := windows.GUID{Data4: [8]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}}
+	var list []wiredOutput
+	for _, o := range outputs {
+		const headphones, headset, display = 3, 5, 9
+		jack := (o.form == headphones || o.form == headset) && !strings.HasPrefix(o.bus, "BTH")
+		if o.bus == "USB" && o.form != display && o.container != machine || jack {
+			list = append(list, wiredOutput{o.Name, o.Name, o.ID})
+		}
+	}
+	return list, err
 }
 
 func (windowsPlayback) init(bool) (func(), error) {

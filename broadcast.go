@@ -59,6 +59,7 @@ type memberDevice struct {
 	Control   bool   `json:"control,omitempty"` // this member holds the headset's control link
 	Lock      string `json:"lock,omitempty"`    // source the headset holds playback on
 	Route     string `json:"route,omitempty"`   // shared playback status on this member
+	Wired     bool   `json:"wired,omitempty"`   // plugged into this member, never shared with another
 }
 
 type groupStatus struct {
@@ -108,6 +109,11 @@ type groupState struct {
 	refreshed time.Time
 	started   time.Time
 	wake      chan struct{}
+	wired     []wiredOutput
+	twins     map[string]bool // wired keys seen on more than one output
+	plugged   []wiredDevice
+	wiredAt   time.Time
+	routing   bool // a wired headset plays a group, so watch for it being unplugged
 }
 
 func newID() string { return rand.Text()[:16] }
@@ -321,6 +327,12 @@ func (g *headsetGroup) memberReport() groupMember {
 			devices[addr] = &memberDevice{Address: addr, Name: clip(cmp.Or(p.Name, addr), 64), Kind: p.Kind, Connected: p.Connected != nil && *p.Connected}
 		}
 	}
+	for addr, s := range g.cfg.Wired {
+		devices[addr] = &memberDevice{Address: addr, Name: s.Name, Wired: true}
+	}
+	for _, d := range gs.plugged {
+		devices[d.address] = &memberDevice{Address: d.address, Name: d.name, Connected: true, Wired: true}
+	}
 	var outputs map[string]string
 	if s := g.playback.snapshot(); s != nil {
 		outputs = s.Outputs
@@ -432,6 +444,12 @@ func (g *headsetGroup) reconcileGroups() {
 		gs.address = strings.ToUpper(hostAddress())
 		gs.refreshed = time.Now()
 	}
+	// A headphone jack can fall back to the laptop speakers when unplugged,
+	// so check every tick while one plays a group.
+	if since := time.Since(gs.wiredAt); g.playback.backend != nil && (since >= 5*time.Second || gs.routing && since >= time.Second) {
+		gs.wired, _ = g.playback.backend.wired() // after a failed scan, play to no wired headset
+		gs.wiredAt = time.Now()
+	}
 	g.edit.Lock()
 	defer g.edit.Unlock()
 	g.mu.RLock()
@@ -446,6 +464,10 @@ func (g *headsetGroup) reconcileGroups() {
 	if gs.started.IsZero() {
 		gs.started = time.Now()
 	}
+	if gs.twins == nil {
+		gs.twins = map[string]bool{}
+	}
+	gs.plugged = wiredDevices(gs.wired, g.cfg.Member, gs.twins, g.cfg.Wired)
 	self := g.memberReport()
 	gs.mu.Lock()
 	gs.self = self
@@ -460,6 +482,7 @@ func (g *headsetGroup) reconcileGroups() {
 		}
 		g.cfg = c
 	}
+	g.rememberWired(plan)
 	slices.SortStableFunc(members[1:], func(a, b groupMember) int { return strings.Compare(a.Name, b.Name) })
 	gs.members = members
 
@@ -469,6 +492,7 @@ func (g *headsetGroup) reconcileGroups() {
 		gs.seen, gs.addresses, gs.auto, gs.mirrors, gs.declined = map[string]time.Time{}, map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	}
 	controlled := map[string]bool{} // headsets another member holds the control link of
+	wired := map[string]bool{}
 	for _, m := range members {
 		online[m.ID] = m
 		if m.Address != "" {
@@ -478,6 +502,7 @@ func (g *headsetGroup) reconcileGroups() {
 			if d.Control && m.ID != self.ID {
 				controlled[strings.ToUpper(d.Address)] = true
 			}
+			wired[d.Address] = wired[d.Address] || d.Wired
 		}
 	}
 	view := &broadcastView{Self: self.ID, Version: plan.Version, Editable: editable, Problem: problem, Members: members, Groups: []groupStatus{}}
@@ -488,6 +513,18 @@ func (g *headsetGroup) reconcileGroups() {
 	g.mu.RLock()
 	owners := maps.Clone(g.byAddress)
 	g.mu.RUnlock()
+	plugged := map[string]string{}
+	for _, d := range gs.plugged {
+		plugged[d.address] = d.id
+	}
+	// Only the computer a wired headset is plugged into can play it.
+	target := func(addr string) (routeTarget, bool) {
+		if id, ok := plugged[addr]; ok {
+			return routeTarget{address: addr, output: id}, true
+		}
+		return routeTarget{address: addr, owner: owners[addr]}, !wired[addr]
+	}
+	gs.routing = false
 	for i, gr := range plan.Groups {
 		_, up := online[gr.Source]
 		if up {
@@ -515,10 +552,15 @@ func (g *headsetGroup) reconcileGroups() {
 			// Hold the device on the computer that plays it.
 			holds[d] = groupHold{ID: gr.ID, Name: gr.Name, Target: cmp.Or(gs.addresses[by], gs.addresses[gr.Source]), Exclusive: gr.Exclusive}
 			live[d] = true
-			if by == self.ID && gr.Source == self.ID {
-				local = append(local, routeTarget{d, owners[d]})
-			} else if by == self.ID {
-				remote[gr.ID] = append(remote[gr.ID], routeTarget{d, owners[d]})
+			t, ok := target(d)
+			if !ok || by != self.ID {
+				continue
+			}
+			gs.routing = gs.routing || t.output != ""
+			if gr.Source == self.ID {
+				local = append(local, t)
+			} else {
+				remote[gr.ID] = append(remote[gr.ID], t)
 			}
 		}
 		if gr.Source == self.ID {
@@ -550,6 +592,30 @@ func (g *headsetGroup) reconcileGroups() {
 	gs.mu.Lock()
 	gs.view = view
 	gs.mu.Unlock()
+}
+
+// Keep wired headsets plugged in now or included in a subgroup, so an
+// unplugged one still shows by name and keeps its output. Caller holds edit.
+func (g *headsetGroup) rememberWired(plan broadcastPlan) {
+	keep := map[string]wiredSaved{}
+	for _, gr := range plan.Groups {
+		for _, d := range gr.Devices {
+			if s, ok := g.cfg.Wired[d]; ok {
+				keep[d] = s
+			}
+		}
+	}
+	for _, d := range g.groups.plugged {
+		keep[d.address] = wiredSaved{d.name, d.key, d.id, d.bound}
+	}
+	if maps.Equal(keep, g.cfg.Wired) {
+		return
+	}
+	c := g.cfg
+	c.Wired = keep
+	if writeConfig(c) == nil {
+		g.cfg = c
+	}
 }
 
 // Each device plays from one computer: the source when the device is

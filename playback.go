@@ -1,7 +1,10 @@
 package main
 
 import (
+	"cmp"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"maps"
 	"runtime"
 	"slices"
@@ -29,6 +32,7 @@ type playbackState struct {
 type playbackBackend interface {
 	devices() ([]playbackDevice, error)
 	output(address string) (string, error)
+	wired() ([]wiredOutput, error)
 	init(capture bool) (func(), error)
 	capture(id string) (captureStream, error)
 	render(id string, rate int) (renderStream, error)
@@ -46,6 +50,70 @@ type renderStream interface {
 }
 
 var systemPlayback playbackBackend
+
+// A headset plugged into this computer by USB or the headphone jack. The key
+// survives replugging; the ID opens the output right now.
+type wiredOutput struct {
+	key, name, id string
+}
+
+type wiredDevice struct {
+	address, name, id, key string
+	bound                  bool // one of identical headsets, told apart by output
+}
+
+// What config remembers about a wired headset's address, including the
+// output it was last seen on.
+type wiredSaved struct {
+	Name   string `json:"name"`
+	Key    string `json:"key,omitempty"`
+	Output string `json:"output,omitempty"`
+	Twin   bool   `json:"twin,omitempty"` // bound to Output: an identical headset was seen
+}
+
+// Wired outputs have no Bluetooth address. Each gets a locally administered
+// one, unique to this installation, so subgroups, device levels and member
+// reports treat it like any other audio device, including on older members.
+// Once identical headsets are seen together, each is bound to its output: the
+// one last seen on that output keeps its address, so plugging, unplugging or
+// restarting never hands one's subgroup to the other.
+func wiredDevices(outputs []wiredOutput, member string, twins map[string]bool, saved map[string]wiredSaved) []wiredDevice {
+	count := map[string]int{}
+	for _, o := range outputs {
+		if count[o.key]++; count[o.key] > 1 {
+			twins[o.key] = true
+		}
+	}
+	pins := map[[2]string]string{} // key and output -> address
+	for addr, s := range saved {
+		twins[s.Key] = twins[s.Key] || s.Twin
+		if s.Key != "" {
+			pins[[2]string{s.Key, s.Output}] = addr
+		}
+	}
+	var list []wiredDevice
+	for _, o := range outputs {
+		addr, bound := "", twins[o.key]
+		if bound {
+			addr = pins[[2]string{o.key, o.id}]
+		}
+		if addr == "" {
+			key := o.key
+			if bound {
+				key += "\x00" + o.id
+			}
+			addr = wiredAddress(member, key)
+		}
+		list = append(list, wiredDevice{addr, clip(cmp.Or(o.name, o.key), 64), o.id, o.key, bound})
+	}
+	return list
+}
+
+func wiredAddress(member, key string) string {
+	b := sha256.Sum256([]byte(member + "\x00" + key))
+	b[0] = b[0]&^1 | 2 // locally administered unicast: never a paired device's public address
+	return fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X", b[0], b[1], b[2], b[3], b[4], b[5])
+}
 
 // One worker captures this computer's group. Others play groups received
 // from other members. Each owns an audio thread and its own outputs.
@@ -75,6 +143,7 @@ type routeWorker struct {
 type routeTarget struct {
 	address string
 	owner   *Headset // nil for audio devices without a control link
+	output  string   // a wired headset's output; "" to find the Bluetooth output
 }
 
 func (w *routeWorker) publish(s playbackState) {
@@ -330,11 +399,14 @@ func (s *playbackSession) reconcile(targets []routeTarget) playbackState {
 		}
 		// Running streams report device loss. Avoid rescanning the system
 		// device list on the audio thread for healthy outputs.
-		if sink := s.sinks[addr]; sink != nil && !strings.EqualFold(sink.id, s.source) {
+		id, err := t.output, error(nil)
+		if sink := s.sinks[addr]; id == "" && sink != nil && !strings.EqualFold(sink.id, s.source) {
 			wanted[addr], owners[addr] = sink.id, t.owner
 			continue
 		}
-		id, err := s.backend.output(addr)
+		if id == "" {
+			id, err = s.backend.output(addr)
+		}
 		if err != nil {
 			st.Outputs[addr] = err.Error()
 			continue

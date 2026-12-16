@@ -75,6 +75,10 @@ func desktopHeadsets(c config) *headsetGroup {
 	g.playback.backend = systemPlayback
 	g.cfg.Playback, g.playback.capture = c.Playback, c.Playback
 	g.cfg.Member, g.cfg.Broadcast, g.cfg.UpdateChannel = c.Member, c.Broadcast, c.UpdateChannel
+	maps.DeleteFunc(c.Wired, func(addr string, s wiredSaved) bool {
+		return !validMAC(addr) || s.Name == "" || !validLabel(s.Name, 64)
+	})
+	g.cfg.Wired = c.Wired
 	ensureMember(&g.cfg)
 	legacy := c.Mix.Mode != ""
 	if legacy && c.Broadcast == nil {
@@ -365,7 +369,7 @@ func (g *headsetGroup) changeLocked(a cmdArgs) error {
 	}
 	if g.byAddress == nil {
 		c := h.configSnapshot()
-		c.Sync, c.Member, c.Broadcast, c.UpdateChannel = g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast, g.cfg.UpdateChannel
+		c.Sync, c.Member, c.Broadcast, c.UpdateChannel, c.Wired = g.cfg.Sync, g.cfg.Member, g.cfg.Broadcast, g.cfg.UpdateChannel, g.cfg.Wired
 		g.cfg = c
 		return writeConfig(c)
 	}

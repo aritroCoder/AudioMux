@@ -72,6 +72,15 @@ While a group is active, its devices are held for the computer that plays them, 
 - Holds lock media only and never start hands-free mode. They survive restarts and reconnects. If the source computer disappears, its devices stay held for 60 seconds, then they're released until it returns.
 - The group host keeps the groups. Every edit names the version it was based on, so two dashboards can't silently overwrite each other. While the host is out of reach, members show the last saved groups and editing is paused. Groups need AudioMux updated on every member, including the host.
 
+#### Wired headsets
+
+A headset plugged into a Windows, macOS or Linux computer joins the map as an audio device of that computer, labelled **Wired**. This covers USB headsets, such as the HyperX Cloud Core with its USB sound card, and headphones in the computer's headphone jack, such as the WH-CH720N on its cable. Add it to a subgroup like any other device and set its **Volume** and **Delay** under **Device levels**.
+
+- Only the computer it's plugged into can play it. If that computer is the source, it plays the captured audio directly. Otherwise it [carries](#audio-between-computers) the group's audio from the source. The source needs an audio source chosen for that.
+- AudioMux has no controls for a wired headset, so there's no battery, noise control, lock or **Exclusive**. The WH-CH720N works the same way on its cable: it shows up as the headphone jack, not as the Sony.
+- A wired headset in a subgroup keeps its place while unplugged, shows as offline, and plays again when you plug it back in. One that isn't in a subgroup disappears when unplugged.
+- AudioMux finds USB outputs, and the built-in jack only while it reports headphones. If headphones and speakers share one output (Windows reports it as **Speakers**), it's left out so private audio never falls back to the speakers. On Macs and Linux, where the jack can switch back to the speakers, AudioMux stops playing to it within a couple of seconds of unplugging.
+
 #### Audio between computers
 
 A device doesn't need to be connected to the source. If the source is connected to it, the source plays it. Otherwise a desktop member that is connected to it **carries** it: the source streams its capture to that member, which plays it like a local group. If several members are connected, the one with the lowest member ID carries the device, so every member reaches the same answer. The map shows **Playing from** the source **via** the carrier, with the link in use.
@@ -185,7 +194,7 @@ Installed apps then show it: the dashboard checks GitHub's releases API at most 
 ## Status
 
 - **Bluetooth sync** has automated tests with three app instances, simulated headset links, and a private D-Bus session for Linux profile registration. Physical Bluetooth connections between apps have not been tested yet.
-- **Broadcast subgroups** have automated tests for plan rules, Sony holds, exclusive mode, edits through the host and the grace period, using simulated headsets and links. Audio between computers is tested with simulated audio devices: codecs, LAN streaming over loopback, Bluetooth relay through the host and carrier selection. None of this has been run on real hardware.
+- **Broadcast subgroups** have automated tests for plan rules, Sony holds, exclusive mode, edits through the host, the grace period and wired headsets, using simulated headsets and links. Audio between computers is tested with simulated audio devices: codecs, LAN streaming over loopback, Bluetooth relay through the host and carrier selection. None of this has been run on real hardware.
 - **Windows:** tested end to end against a real WH-CH720N (firmware 1.1.4), including the installer, the native window and the single-instance check. Status, battery, codec, firmware, noise control, EQ and the paired-device list all work.
 - **Galaxy Buds:** tested on Windows against a real Buds Core (firmware R410XXU0AYI2): connection, model, firmware, battery, noise modes and EQ presets work. Other Buds models follow GalaxyBudsClient's layouts and haven't been run against hardware.
 - **Android:** builds the shared Go protocol engine and native Bluetooth bridge. CI checks launch and API behavior on an emulator; physical headset connections have not been verified on Android.

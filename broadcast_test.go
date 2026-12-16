@@ -4,6 +4,7 @@ package main
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,98 @@ func TestBluetoothSyncFollowsControlledHeadset(t *testing.T) {
 			t.Fatal("reopened a headset the user disconnected")
 		}
 	})
+}
+
+// Identical USB dongles, one for headphones and one for desk speakers: no
+// plug, unplug or restart moves one's address, and so its subgroup, to the other.
+func TestWiredAddresses(t *testing.T) {
+	hp, sp, jack := wiredOutput{"usb:Dongle", "USB Audio", "a"}, wiredOutput{"usb:Dongle", "USB Audio", "b"}, wiredOutput{"jack:Headphones", "", "c"}
+	twins, saved := map[string]bool{}, map[string]wiredSaved{}
+	scan := func(outputs ...wiredOutput) []wiredDevice {
+		list := wiredDevices(outputs, "pc", twins, saved)
+		for _, d := range list { // as rememberWired does, for devices in a subgroup
+			saved[d.address] = wiredSaved{d.name, d.key, d.id, d.bound}
+		}
+		return list
+	}
+	alone := scan(hp, jack)
+	restart := func() { twins = map[string]bool{} }
+	restart() // configured alone, then started with a twin already plugged in
+	if both := scan(sp, hp); both[1].address != alone[0].address {
+		t.Fatal("a twin present at startup took the assigned headset's place", both)
+	}
+	if got := scan(hp); got[0].address != alone[0].address {
+		t.Fatal("unplugging the twin left the assigned headset offline")
+	}
+	if alone[0].address != wiredAddress("pc", "usb:Dongle") || alone[1].name != "jack:Headphones" {
+		t.Fatal("a lone headset isn't keyed by name", alone)
+	}
+	for _, d := range alone {
+		if b, _ := strconv.ParseUint(d.address[:2], 16, 8); !validMAC(d.address) || b&3 != 2 {
+			t.Fatal("not a locally administered unicast address:", d.address)
+		}
+	}
+	both := scan(hp, sp)
+	if both[0].address != alone[0].address || both[1].address == alone[0].address {
+		t.Fatal("plugging in a twin moved the assigned headset", both)
+	}
+	if got := scan(hp); got[0].address != alone[0].address {
+		t.Fatal("unplugging the twin moved the assigned headset")
+	}
+	if got := scan(sp); got[0].address != both[1].address {
+		t.Fatal("the twin inherited the unplugged headset's address")
+	}
+	for _, d := range []wiredDevice{both[1], alone[0]} { // after a restart, either one alone
+		restart()
+		if got := scan(wiredOutput{"usb:Dongle", "USB Audio", d.id}); got[0].address != d.address {
+			t.Fatal("a restart moved a twin's address")
+		}
+	}
+	if other := wiredDevices([]wiredOutput{hp}, "mac", map[string]bool{}, nil); other[0].address == alone[0].address {
+		t.Fatal("two computers' headsets would merge into one device")
+	}
+}
+
+// A wired headset joins subgroups like a paired one, plays only on the
+// computer it is plugged into, and keeps its place while unplugged.
+func TestWiredHeadsetInSubgroup(t *testing.T) {
+	desktopFakes(t)
+	mix := systemPlayback.(*testMix)
+	mix.plugged = []wiredOutput{{"usb:HyperX", "HyperX Cloud Core", "hyperx"}}
+	g := desktopHeadsets(config{Addresses: []string{}})
+	defer g.shutdown()
+	if err := g.command(cmdArgs{Action: "playback", Source: "virtual"}); err != nil {
+		t.Fatal(err)
+	}
+	g.reconcileGroups()
+	addr := wiredAddress(g.cfg.Member, "usb:HyperX")
+	v := g.groupView()
+	if i := slices.IndexFunc(v.Members[0].Devices, func(d memberDevice) bool { return d.Address == addr }); i < 0 ||
+		!v.Members[0].Devices[i].Wired || !v.Members[0].Devices[i].Connected || v.Members[0].Devices[i].Name != "HyperX Cloud Core" {
+		t.Fatal("wired headset not reported", v.Members[0].Devices)
+	}
+	save := broadcastGroup{Name: "Desk", Source: v.Self, Devices: []string{addr}, Active: true}
+	if err := g.command(cmdArgs{Action: "broadcast", Op: "save", Group: &save}); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, func() bool { g.reconcileGroups(); return g.playback.snapshot().Outputs[addr] == "Routed" })
+	g.edit.Lock()
+	g.steer("", nil) // stop the worker before reading the fake outputs
+	g.edit.Unlock()
+	if mix.outputs["hyperx"] == nil || mix.outputs["buds"] != nil {
+		t.Fatal("played to a Bluetooth lookup instead of the wired output", mix.outputs)
+	}
+
+	mix.plugged, g.groups.wiredAt = nil, time.Time{}
+	g.reconcileGroups()
+	v = g.groupView()
+	i := slices.IndexFunc(v.Members[0].Devices, func(d memberDevice) bool { return d.Address == addr })
+	if i < 0 || v.Members[0].Devices[i].Connected || v.Members[0].Devices[i].Name != "HyperX Cloud Core" || loadConfig().Wired[addr].Name != "HyperX Cloud Core" {
+		t.Fatal("unplugged headset lost its name or place", v.Members[0].Devices)
+	}
+	if status, ok := g.playback.snapshot().Outputs[addr]; ok {
+		t.Fatal("looked for an unplugged wired headset over Bluetooth:", status)
+	}
 }
 
 // The host computer broadcasts. A client holds the Sony control link and edits

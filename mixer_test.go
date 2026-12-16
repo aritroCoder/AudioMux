@@ -12,7 +12,7 @@ import (
 func targets(hs ...*Headset) []routeTarget {
 	var out []routeTarget
 	for _, h := range hs {
-		out = append(out, routeTarget{h.address, h})
+		out = append(out, routeTarget{address: h.address, owner: h})
 	}
 	return out
 }
@@ -56,7 +56,7 @@ func TestMixerGroupMembersAndLiveChanges(t *testing.T) {
 	b.lock = phone
 	check(targets(a, b), deskSony)
 	// Speakers have no control link. Group membership alone routes them.
-	check([]routeTarget{{deskBuds, nil}}, deskBuds)
+	check([]routeTarget{{address: deskBuds}}, deskBuds)
 	check(nil)
 }
 

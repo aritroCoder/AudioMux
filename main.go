@@ -83,15 +83,16 @@ type config struct {
 	Member    string         `json:"member_id,omitempty"`
 	Broadcast *broadcastPlan `json:"broadcast,omitempty"`
 	blocks
-	HandsFree     *bool       `json:"hands_free,omitempty"`
-	Address       string      `json:"address"`
-	Mix           mixSettings `json:"mix"`
-	Playback      string      `json:"playback_source,omitempty"`
-	Addresses     []string    `json:"addresses"`
-	AutoReconnect *bool       `json:"auto_reconnect"`
-	Theme         string      `json:"theme,omitempty"`
-	ShowEQ        bool        `json:"show_eq,omitempty"`
-	UpdateChannel string      `json:"update_channel,omitempty"`
+	HandsFree     *bool                 `json:"hands_free,omitempty"`
+	Address       string                `json:"address"`
+	Mix           mixSettings           `json:"mix"`
+	Playback      string                `json:"playback_source,omitempty"`
+	Wired         map[string]wiredSaved `json:"wired_headsets,omitempty"` // while plugged in or in a subgroup
+	Addresses     []string              `json:"addresses"`
+	AutoReconnect *bool                 `json:"auto_reconnect"`
+	Theme         string                `json:"theme,omitempty"`
+	ShowEQ        bool                  `json:"show_eq,omitempty"`
+	UpdateChannel string                `json:"update_channel,omitempty"`
 }
 
 // Android supplies its private files directory; desktop apps keep their existing location.

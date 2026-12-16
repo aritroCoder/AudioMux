@@ -41,6 +41,8 @@ type pulseSink struct {
 	Description string          `json:"description"`
 	Monitor     string          `json:"monitor_source"`
 	Owner       json.RawMessage `json:"owner_module"`
+	Properties  map[string]any  `json:"properties"`
+	ActivePort  string          `json:"active_port"`
 }
 
 func pulseSinks() ([]pulseSink, error) {
@@ -74,6 +76,27 @@ func (linuxPlayback) output(address string) (string, error) {
 		}
 	}
 	return "", errors.New("Waiting for Bluetooth stereo output")
+}
+
+// USB headsets, and a sound card's sink while its headphone port is active.
+// That sink plays the speakers again once the headphones are unplugged.
+func (linuxPlayback) wired() ([]wiredOutput, error) {
+	sinks, err := pulseSinks()
+	if err != nil {
+		return nil, err
+	}
+	var list []wiredOutput
+	for _, s := range sinks {
+		prop := func(key string) string { v, _ := s.Properties[key].(string); return v }
+		if s.Name == virtualSink || strings.HasPrefix(s.Name, "bluez_") || prop("device.bus") == "bluetooth" {
+			continue
+		}
+		form := prop("device.form_factor")
+		if prop("device.bus") == "usb" || form == "headset" || form == "headphone" || strings.Contains(strings.ToLower(s.ActivePort), "headphone") {
+			list = append(list, wiredOutput{s.Name, s.Description, s.Name})
+		}
+	}
+	return list, nil
 }
 
 func (linuxPlayback) init(capture bool) (func(), error) {

@@ -78,7 +78,14 @@ var loadCoreAudio = sync.OnceValue(func() error {
 	return nil
 })
 
-func macAudioDevices(address string) ([]playbackDevice, error) {
+type macOutput struct {
+	uid, name         string
+	transport, source uint32 // source is the selected data source, such as headphones
+	input             bool
+}
+
+// Every Core Audio device with an output stream.
+func macOutputs() ([]macOutput, error) {
 	if err := loadCoreAudio(); err != nil {
 		return nil, err
 	}
@@ -95,58 +102,93 @@ func macAudioDevices(address string) ([]playbackDevice, error) {
 	if core.get(1, &prop, 0, 0, &size, unsafe.Pointer(&ids[0])) != 0 {
 		return nil, errors.New("Core Audio devices changed, rescan")
 	}
-	list := []playbackDevice{}
+	text := func(id, selector uint32) string {
+		attr := audioProperty{selector, fourCC("glob"), 0}
+		var ref objc.ID
+		n := uint32(8)
+		if core.get(id, &attr, 0, 0, &n, unsafe.Pointer(&ref)) != 0 || ref == 0 {
+			return ""
+		}
+		defer ref.Send(sel("release"))
+		return goString(ref)
+	}
+	var list []macOutput
 	for _, id := range ids {
-		var transport uint32
+		var o macOutput
 		n := uint32(4)
 		attr := audioProperty{fourCC("tran"), fourCC("glob"), 0}
-		if core.get(id, &attr, 0, 0, &n, unsafe.Pointer(&transport)) != 0 {
+		if core.get(id, &attr, 0, 0, &n, unsafe.Pointer(&o.transport)) != 0 {
 			continue
 		}
-		attr.selector = fourCC("uid ")
-		var ref objc.ID
-		n = 8
-		if core.get(id, &attr, 0, 0, &n, unsafe.Pointer(&ref)) != 0 || ref == 0 {
+		if o.uid = text(id, fourCC("uid ")); o.uid == "" {
 			continue
 		}
-		uid := goString(ref)
-		ref.Send(sel("release"))
 		attr = audioProperty{fourCC("stm#"), fourCC("outp"), 0}
 		if core.size(id, &attr, 0, 0, &n) != 0 || n == 0 {
 			continue
 		}
-		if address == "" {
-			if transport != fourCC("virt") || (uid != "BlackHole2ch_UID" && uid != "BlackHole_UID") {
-				continue
-			}
-			attr.scope = fourCC("inpt")
-			if core.size(id, &attr, 0, 0, &n) == 0 && n > 0 {
-				list = append(list, playbackDevice{uid, "BlackHole · stereo loopback"})
-			}
-		} else if transport == fourCC("blue") || transport == fourCC("blea") {
-			mac := strings.TrimSuffix(strings.ToUpper(uid), ":OUTPUT")
-			if strings.ReplaceAll(mac, "-", ":") == address {
-				list = append(list, playbackDevice{uid, address})
-			}
-		}
+		attr.scope = fourCC("inpt")
+		o.input = core.size(id, &attr, 0, 0, &n) == 0 && n > 0
+		o.name = text(id, fourCC("lnam"))
+		attr, n = audioProperty{fourCC("ssrc"), fourCC("outp"), 0}, 4
+		core.get(id, &attr, 0, 0, &n, unsafe.Pointer(&o.source))
+		list = append(list, o)
 	}
 	return list, nil
 }
 
-func (macPlayback) devices() ([]playbackDevice, error) { return macAudioDevices("") }
+func (macPlayback) devices() ([]playbackDevice, error) {
+	outputs, err := macOutputs()
+	list := []playbackDevice{}
+	for _, o := range outputs {
+		if o.transport == fourCC("virt") && (o.uid == "BlackHole2ch_UID" || o.uid == "BlackHole_UID") && o.input {
+			list = append(list, playbackDevice{o.uid, "BlackHole · stereo loopback"})
+		}
+	}
+	return list, err
+}
+
 func (macPlayback) output(address string) (string, error) {
-	out, err := macAudioDevices(address)
+	outputs, err := macOutputs()
 	if err != nil {
 		return "", err
 	}
-	if len(out) != 1 {
+	var found []string
+	for _, o := range outputs {
+		mac := strings.TrimSuffix(strings.ToUpper(o.uid), ":OUTPUT")
+		if (o.transport == fourCC("blue") || o.transport == fourCC("blea")) && strings.ReplaceAll(mac, "-", ":") == address {
+			found = append(found, o.uid)
+		}
+	}
+	if len(found) != 1 {
 		return "", errors.New("Waiting for a matching Mac Bluetooth output")
 	}
-	return out[0].ID, nil
+	return found[0], nil
+}
+
+// USB headsets, and the built-in output while headphones are in the jack.
+// Intel Macs switch one built-in device between speakers and headphones.
+// USB device UIDs change with the port, so the key uses the name.
+func (macPlayback) wired() ([]wiredOutput, error) {
+	outputs, err := macOutputs()
+	var list []wiredOutput
+	for _, o := range outputs {
+		switch {
+		case o.transport == fourCC("usb "):
+			list = append(list, wiredOutput{"usb:" + o.name, o.name, o.uid})
+		case o.transport == fourCC("bltn") && (o.source == fourCC("hdpn") || strings.Contains(o.uid, "Headphone")):
+			name := o.name
+			if !strings.Contains(strings.ToLower(name), "headphone") {
+				name = "Headphones"
+			}
+			list = append(list, wiredOutput{"jack:" + o.name, name, o.uid})
+		}
+	}
+	return list, err
 }
 func (macPlayback) init(bool) (func(), error) { return func() {}, loadCoreAudio() }
-func (macPlayback) capture(id string) (captureStream, error) {
-	list, err := macAudioDevices("")
+func (p macPlayback) capture(id string) (captureStream, error) {
+	list, err := p.devices()
 	if err != nil {
 		return nil, err
 	}

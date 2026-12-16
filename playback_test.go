@@ -12,12 +12,14 @@ import (
 type testMix struct {
 	input   *testInput
 	outputs map[string]*testOutput
+	plugged []wiredOutput
 }
 
 func (*testMix) devices() ([]playbackDevice, error) {
 	return []playbackDevice{{"virtual", "Cable"}, {"sony", "Headphones"}}, nil
 }
-func (*testMix) init(bool) (func(), error) { return func() {}, nil }
+func (m *testMix) wired() ([]wiredOutput, error) { return m.plugged, nil }
+func (*testMix) init(bool) (func(), error)       { return func() {}, nil }
 func (*testMix) output(address string) (string, error) {
 	if address == deskSony {
 		return "sony", nil
