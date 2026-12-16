@@ -331,11 +331,11 @@ func (s *syncGroup) join(self string) error {
 			err = s.serve(raw)
 			s.mu.Lock()
 			s.upstream = ""
-			if !errors.Is(err, errSyncAuth) {
+			if !handshakeFailed(err) {
 				s.joined = time.Now()
 			}
 			s.mu.Unlock()
-			if !errors.Is(err, errSyncAuth) {
+			if !handshakeFailed(err) {
 				return err
 			}
 		}

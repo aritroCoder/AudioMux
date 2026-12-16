@@ -344,8 +344,8 @@ func TestBluetoothSyncAuthenticationAndBounds(t *testing.T) {
 	for range 2 {
 		select {
 		case err := <-done:
-			if err == nil || errors.Is(err, errSyncLost) {
-				t.Fatal("accepted wrong key")
+			if !errors.Is(err, errSyncAuth) {
+				t.Fatal("wrong key not reported as an authentication failure:", err)
 			}
 		case <-time.After(3 * time.Second):
 			t.Fatal("authentication stalled")
@@ -358,6 +358,31 @@ func TestBluetoothSyncAuthenticationAndBounds(t *testing.T) {
 	}
 	if validInventory(map[string]*sharedState{"bad": nil}) || validInventory(map[string]*sharedState{host.id(deskSony): {State: State{Kind: "sony", Status: "connected"}, Sources: []string{"bad"}}}) {
 		t.Fatal("invalid inventory accepted")
+	}
+}
+
+// A peer that accepts the channel but never answers, or drops it midway,
+// must not send the user off to check a correct group code.
+func TestBluetoothSyncHandshakeFailureIsNotAuth(t *testing.T) {
+	code := newSyncCode(laptop)
+	for _, hosting := range []bool{false, true} {
+		s := testMember(t, syncFollower(deskBuds), hosting, code)
+		for name, peer := range map[string]func(net.Conn){
+			"silent":  func(c net.Conn) { io.Copy(io.Discard, c) },
+			"dropped": func(c net.Conn) { c.Close() },
+			"garbage": func(c net.Conn) { go io.Copy(io.Discard, c); c.Write([]byte("AT+BRSF=0\r\n")) },
+		} {
+			a, b := net.Pipe()
+			go peer(b)
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			_, err := s.handshake(ctx, a, hosting)
+			cancel()
+			a.Close()
+			b.Close()
+			if !errors.Is(err, errSyncSilent) {
+				t.Errorf("hosting=%v %s peer: got %v", hosting, name, err)
+			}
+		}
 	}
 }
 

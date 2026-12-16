@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
+	"golang.org/x/sys/unix"
 )
 
 var macListeners sync.Map // registration delegate -> accept callback
@@ -63,6 +66,7 @@ func listenSync(ctx context.Context, accept func(io.ReadWriteCloser)) error {
 	}
 	// Registration and cleanup are queued in order, even if AppKit stalls.
 	defer func() { post(cleanup) }()
+	daemon := bluetoothDaemon()
 	if err := onMain(func() {
 		record = syncRecord().Send(sel("retain"))
 		var id uint8
@@ -78,6 +82,43 @@ func listenSync(ctx context.Context, accept func(io.ReadWriteCloser)) error {
 	if notification == 0 {
 		return errors.New("macOS could not publish the Bluetooth sync service")
 	}
-	<-ctx.Done()
-	return ctx.Err()
+	return watchDaemon(ctx, daemon, 5*time.Second)
+}
+
+var (
+	errBluetoothRestarted = errors.New("macOS Bluetooth restarted. Publishing the group again")
+	bluetoothDaemon       = func() string { return processID("bluetoothd") }
+)
+
+// A restarted bluetoothd has forgotten the published service and the channel
+// registration, so members can't find this host until the caller publishes them again.
+// first is the daemon that was running before they were published.
+func watchDaemon(ctx context.Context, first string, every time.Duration) error {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+			// Empty while the daemon is between instances.
+			if now := bluetoothDaemon(); now != "" && now != first {
+				return errBluetoothRestarted
+			}
+		}
+	}
+}
+
+// processID identifies one instance of the named process, or is "" if none is running.
+func processID(name string) string {
+	procs, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err != nil {
+		return ""
+	}
+	for _, p := range procs {
+		if unix.ByteSliceToString(p.Proc.P_comm[:]) == name {
+			return fmt.Sprintf("%d@%d.%d", p.Proc.P_pid, p.Proc.P_starttime.Sec, p.Proc.P_starttime.Usec)
+		}
+	}
+	return ""
 }

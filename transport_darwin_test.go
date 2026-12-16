@@ -7,6 +7,32 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
+// macOS answers SDP from a cache while the link is up, so a group that started
+// hosting after this Mac connected was never found. A missing service must drop the link,
+// but only once a minute so a computer that isn't hosting keeps its connection.
+func TestStaleGroupServicesReconnect(t *testing.T) {
+	const address = "F4:28:9D:57:67:C4"
+	t.Cleanup(func() { delete(sdpRefreshed, address); delete(sdpRefreshed, laptop) })
+	now := time.Now()
+	if reconnectForServices(address, false, now) {
+		t.Fatal("dropped a link that isn't up")
+	}
+	if !reconnectForServices(address, true, now) {
+		t.Fatal("kept answering from the stale SDP cache")
+	}
+	for _, later := range []time.Duration{0, 5 * time.Second, sdpRefreshEvery - time.Second} {
+		if reconnectForServices(address, true, now.Add(later)) {
+			t.Fatalf("dropped the link again after %v", later)
+		}
+	}
+	if !reconnectForServices(laptop, true, now) {
+		t.Fatal("one computer's refresh held back another's")
+	}
+	if !reconnectForServices(address, true, now.Add(sdpRefreshEvery)) {
+		t.Fatal("never refreshed again")
+	}
+}
+
 // IOBluetooth delivers these callbacks on the main thread, which also drains
 // mainQueue; a callback that blocks freezes the window and every onMain call.
 func TestBluetoothCallbacksNeverBlock(t *testing.T) {

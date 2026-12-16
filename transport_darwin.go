@@ -314,14 +314,48 @@ func dial(address string, uuid [16]byte) (io.ReadWriteCloser, error) {
 	}
 	select {
 	case status := <-l.opened:
-		if status != 0 {
-			l.Close()
-			return nil, fmt.Errorf("%s refused the %s (0x%x)", peer, service, uint32(status))
+		if status == 0 {
+			return l, nil
 		}
-		return l, nil
+		err = fmt.Errorf("%s refused the %s (0x%x)", peer, service, uint32(status))
 	case <-time.After(20 * time.Second):
-		l.Close()
-		return nil, fmt.Errorf("%s did not accept the %s", peer, service)
+		err = fmt.Errorf("%s did not accept the %s", peer, service)
+	}
+	l.Close()
+	if uuid == syncUUID {
+		// The group may have moved to another RFCOMM channel since macOS cached it.
+		onMain(func() {
+			if dev := objc.ID(objc.GetClass("IOBluetoothDevice")).Send(sel("deviceWithAddressString:"), nsString(strings.ReplaceAll(address, ":", "-"))); dev != 0 {
+				refreshServices(dev, address)
+			}
+		})
+	}
+	return nil, err
+}
+
+// While a link is up, macOS answers SDP queries from the records it fetched
+// when the link came up, so a group the computer started hosting since then,
+// or moved to a new channel, stays invisible. A new link fetches them again.
+const sdpRefreshEvery = time.Minute
+
+var sdpRefreshed = map[string]time.Time{} // address -> last forced reconnect, main thread only
+
+// Rate limited, because a computer that isn't hosting would otherwise lose its
+// link every few seconds.
+func reconnectForServices(address string, connected bool, now time.Time) bool {
+	if !connected || now.Sub(sdpRefreshed[address]) < sdpRefreshEvery {
+		return false
+	}
+	sdpRefreshed[address] = now
+	return true
+}
+
+// Main thread only. The next dial pages the computer again.
+func refreshServices(dev objc.ID, address string) {
+	if reconnectForServices(address, objc.Send[bool](dev, sel("isConnected")), time.Now()) {
+		dev.Send(sel("closeConnection"))
+	} else {
+		dev.Send(sel("performSDPQuery:"), objc.ID(0))
 	}
 }
 
@@ -334,14 +368,12 @@ func (l *macLink) open(address string, uuid [16]byte) error {
 		return errors.New("headset is not paired with this Mac")
 	}
 	record := serviceRecord(dev, uuid)
-	if record == 0 || uuid == syncUUID {
-		// A group may be on a different RFCOMM channel after a restart.
-		dev.Send(sel("performSDPQuery:"), objc.ID(0))
-	}
 	if record == 0 {
 		if uuid == syncUUID {
+			refreshServices(dev, address)
 			return errors.New("looking for the AudioMux Bluetooth service")
 		}
+		dev.Send(sel("performSDPQuery:"), objc.ID(0))
 		return errors.New("control service not found yet; asking the headset and retrying")
 	}
 	var channelID uint8

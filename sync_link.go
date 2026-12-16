@@ -345,7 +345,23 @@ func peerTLS(secret []byte, hosting bool) (*tls.Config, error) {
 	return cfg, nil
 }
 
-var errSyncAuth = errors.New("Bluetooth authentication failed. Check the group code")
+var (
+	errSyncAuth   = errors.New("Bluetooth authentication failed. Check the group code")
+	errSyncSilent = errors.New("The other computer accepted the Bluetooth connection but didn't answer. Restart AudioMux on it if this continues")
+)
+
+// Only a certificate check reveals a different group code. Timeouts and dropped links don't.
+// crypto/tls reports the peer's alert as a "remote error" with an unexported alert type.
+func rejected(err error) bool {
+	var verify *tls.CertificateVerificationError
+	var op *net.OpError
+	return errors.As(err, &verify) || errors.As(err, &op) && op.Op == "remote error" &&
+		slices.Contains([]string{"tls: bad certificate", "tls: unknown certificate authority", "tls: certificate required"}, op.Err.Error())
+}
+
+func handshakeFailed(err error) bool {
+	return errors.Is(err, errSyncAuth) || errors.Is(err, errSyncSilent)
+}
 
 func (s *syncGroup) handshake(ctx context.Context, raw io.ReadWriteCloser, hosting bool) (*tls.Conn, error) {
 	key := sha256.Sum256([]byte("audiomux-bluetooth-sync-v1/" + s.code))
@@ -359,7 +375,10 @@ func (s *syncGroup) handshake(ctx context.Context, raw io.ReadWriteCloser, hosti
 		conn = tls.Server(radioConn{raw}, cfg)
 	}
 	if err = conn.HandshakeContext(ctx); err != nil {
-		return nil, errSyncAuth
+		if rejected(err) {
+			return nil, errSyncAuth
+		}
+		return nil, errSyncSilent
 	}
 	return conn, nil
 }
