@@ -116,10 +116,15 @@ func TestBroadcastHoldLocksReconnectsAndReleases(t *testing.T) {
 			t.Fatal("manual control overrode the group:", err)
 		}
 	}
-	// The target drops out. The hold waits quietly and asks it to reconnect.
+	// The target drops out. The hold waits quietly, and never pages the
+	// headset back, which could push another of its devices off.
 	f.push(kindCmd2, deviceList(0x39, 0, 1))
+	waitUntil(t, func() bool { return lockedMAC(h) == "" })
+	h.reconcile()
 	connect, _ := deviceAction(*h.peripheral(), "connect", laptop)
-	waitUntil(t, func() bool { return f.didSend(connect.payload) })
+	if f.didSend(connect.payload) {
+		t.Fatal("asked the headset to connect to the hold target")
+	}
 	if s := state(h); s.Notice != nil && strings.Contains(s.Notice.Text, "released") {
 		t.Fatal("reported a group hold as released")
 	}
@@ -144,6 +149,70 @@ func TestBroadcastExclusiveKeepsController(t *testing.T) {
 	waitUntil(t, func() bool { return f.didSend(kick.payload) })
 	if f.didSend(self.payload) {
 		t.Fatal("disconnected the controlling computer")
+	}
+}
+
+// The host makes a subgroup with a Sony that only the client is connected to.
+// The headset is never paged over to the host, which could push another of
+// its devices off. Once the host captures audio, the client carries it.
+func TestBroadcastNeverPagesHeadsetToSource(t *testing.T) {
+	sony, _ := desktopFakes(t)
+	sony.deviceReply = deviceList(0x37, 0, 1) // the phone only
+	code := newSyncCode(laptop)
+	hub := testMember(t, syncFollower(deskBuds), true, code)
+	client := testMember(t, makeController(config{Address: deskSony, AutoReconnect: new(false), HandsFree: new(false)}, true), false, code)
+	for _, s := range []*syncGroup{hub, client} {
+		g := s.owner
+		g.playback.backend = &testMix{}
+		g.playback.changed = make(chan struct{}, 1)
+		g.playback.hub.changed = g.playback.changed
+		g.groups.refreshed = time.Now().Add(time.Hour)
+	}
+	hub.owner.groups.address, client.owner.groups.address = laptop, phone
+	testLink(t, hub, client)
+	h := client.owner.current
+	waitUntil(t, func() bool { return state(h).Status == "connected" })
+	tick := func() {
+		client.owner.reconcileGroups()
+		client.reconcile()
+		hub.reconcile()
+		hub.owner.reconcileGroups()
+		hub.reconcile()
+		client.owner.reconcileGroups()
+	}
+	waitUntil(t, func() bool { tick(); return len(client.owner.groupView().Members) == 2 })
+	hold := func() groupHold {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.hold
+	}
+	connect, _ := deviceAction(*h.peripheral(), "connect", laptop)
+	hub.owner.edit.Lock()
+	hub.owner.cfg.Broadcast = &broadcastPlan{Version: 1, Groups: []broadcastGroup{
+		{ID: "g1", Name: "Hub", Source: hub.owner.cfg.Member, Devices: []string{deskSony}, Active: true}}}
+	hub.owner.edit.Unlock()
+	// Without an audio source there's nothing to stream, so the headset waits.
+	waitUntil(t, func() bool { tick(); return hold().Target == laptop })
+	for range 5 {
+		tick()
+		h.reconcile()
+	}
+	if sony.didSend(connect.payload) || lockedMAC(h) != "" {
+		t.Fatal("pulled the headset over to the source")
+	}
+
+	hub.owner.edit.Lock()
+	hub.owner.cfg.Playback, hub.owner.playback.capture = "virtual", "virtual"
+	hub.owner.edit.Unlock()
+	waitUntil(t, func() bool {
+		tick()
+		client.owner.groups.mu.Lock()
+		receiving := client.owner.groups.receivers["g1"] != nil
+		client.owner.groups.mu.Unlock()
+		return receiving && hold().Target == phone && lockedMAC(h) == phone
+	})
+	if sony.didSend(connect.payload) {
+		t.Fatal("pulled the headset over to the source")
 	}
 }
 

@@ -284,8 +284,16 @@ async function run() {
     await page.click('[data-add="' + speaker + '"]');
     await page.waitForFunction(() => primary.broadcast.groups[0].devices.length === 3);
     assert.match(await page.locator('[data-device="' + speaker + '"] small').first().textContent(), /On Studio Mac · Connect it to this computer/);
-    // A newer Studio Mac carries the speaker and plays this computer's stream.
-    const studioMember = broadcast.members[1];
+    // A newer Studio Mac can carry the speaker, so it stays there and waits for the stream.
+    const studioMember = broadcast.members[1], speakerText = text => page.waitForFunction(([a, t]) =>
+      document.querySelector('[data-device="' + a + '"] small')?.textContent.includes(t), [speaker, text]);
+    studioMember.audio = broadcast.members[0].audio = 1;
+    await speakerText("On Studio Mac · Choose an audio source on this computer");
+    broadcast.members[0].capture = true;
+    await speakerText("On Studio Mac · Waiting for audio from this computer");
+    delete broadcast.members[0].capture;
+    delete broadcast.members[0].audio;
+    // It carries the speaker and plays this computer's stream.
     Object.assign(studioMember, { audio: 1, links: { g1: "lan" } });
     studioMember.devices[0].route = "Routed";
     await page.waitForFunction(a => document.querySelector('[data-device="' + a + '"] small')?.textContent.includes("via Studio Mac · LAN"), speaker);

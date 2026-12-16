@@ -83,8 +83,7 @@ type Headset struct {
 	groupOutput   groupOutput
 	remote        *remoteControl
 	hold          groupHold
-	held          bool      // lock was set by hold
-	connectAt     time.Time // last request for the headset to connect to the hold target
+	held          bool // lock was set by hold
 	mediaOnly     bool
 	restoreSwitch string // headset whose native fix we must release, including after a link loss
 	switchAt      time.Time
@@ -278,9 +277,11 @@ func (h *Headset) reconcile() {
 	h.reconcileLocked()
 }
 
-// Lock to the hold target while it is connected, otherwise ask the headset
-// to connect to it. The controlling computer is never disconnected, since
-// that would close the control link. Caller holds fixMu.
+// Lock to the hold target while it is connected, otherwise wait for it.
+// Never ask the headset to connect to the target: a multipoint headset
+// drops another device to make room. A member it is already connected to
+// carries the group's audio instead. The controlling computer is never
+// disconnected, since that would close the control link. Caller holds fixMu.
 func (h *Headset) applyHold(l io.ReadWriteCloser) {
 	h.mu.Lock()
 	v, k := h.hold, h.state.peripheral
@@ -309,18 +310,12 @@ func (h *Headset) applyHold(l io.ReadWriteCloser) {
 		h.disconnectAt = make(map[string]time.Time)
 	}
 	for _, d := range h.state.Devices {
-		if v.Exclusive && h.local != "" && d.Connected && !strings.EqualFold(d.MAC, v.Target) && !strings.EqualFold(d.MAC, h.local) &&
+		if v.Exclusive && connected && h.local != "" && d.Connected && !strings.EqualFold(d.MAC, v.Target) && !strings.EqualFold(d.MAC, h.local) &&
 			checkMAC(d.MAC) == nil && now.Sub(h.disconnectAt[d.MAC]) >= lockRetry {
 			h.disconnectAt[d.MAC] = now
 			m, _ := deviceAction(*k, "disconnect", d.MAC)
 			requests = append(requests, m)
 		}
-	}
-	if !connected && now.Sub(h.connectAt) >= 5*time.Second &&
-		slices.ContainsFunc(h.state.Devices, func(d Device) bool { return strings.EqualFold(d.MAC, v.Target) }) {
-		h.connectAt = now
-		m, _ := deviceAction(*k, "connect", v.Target)
-		requests = append(requests, m)
 	}
 	h.mu.Unlock()
 	for _, m := range requests {

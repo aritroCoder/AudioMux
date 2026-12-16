@@ -1402,8 +1402,9 @@ function deviceState(d, g, M) {
   if (waiting && !d.on.includes(g.source)) return {line: "idle", text: cap(M.nameOf(waiting[0])) + " · " + waiting[1]};
   if (d.on.includes(g.source)) return {line: "idle", text: route && route !== "Standby" ? route
     : src?.capture ? "Connected · Waiting for audio" : "Connected · No audio source chosen"};
-  if (where.length) return {line: "idle", text: on + (d.kind === "sony" ? " · Switching to "
-    : d.wired ? (src?.capture ? " · Waiting for audio from " : " · Choose an audio source on ") : " · Connect it to ") + from};
+  const carries = d.on.some(id => M.members.get(id)?.audio > 0 && M.members.get(id)?.address);
+  if (where.length) return {line: "idle", text: on + (!carries || !(src?.audio > 0) ? " · Connect it to "
+    : src?.capture ? " · Waiting for audio from " : " · Choose an audio source on ") + from};
   return {line: "gone", text: "Offline"};
 }
 
