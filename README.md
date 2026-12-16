@@ -170,26 +170,30 @@ CI (`.github/workflows/build.yml`) builds Android independently, checks lint, AP
 
 Installed apps then show it: the dashboard checks GitHub's releases API at most every six hours (or right away with **Check for updates**) and offers an **Update** button when a newer release is out. **Update** downloads this platform's package, checks it against the SHA-256 digest GitHub publishes for the asset, and installs it: Windows runs the installer silently and reopens AudioMux; macOS replaces `AudioMux.app` in place and reopens it (the app's folder must be writable); Linux installs the `.deb` through `pkexec apt-get` after your password, then reopens; Android shows its installer, which asks you to confirm (and, the first time, to allow installs from AudioMux) and closes the app when it's done. **Settings → General → About** shows the version and platform, and its **Updates** row picks the channel: **Stable** offers releases only; **Preview** also offers prereleases (tags with a suffix, the default for prerelease builds). The app reports the tag it was built from, passed to `build.sh` and `android/build.sh` as `RELEASE_TAG`. Builds without a tag, including **Latest build**, are `dev` builds and don't check for updates.
 
-| File | What it does |
+The Go code is one command, `audiomux`, in `cmd/audiomux/`; the dashboard it embeds lives in `web/`.
+
+| Path | What it does |
 | --- | --- |
-| `protocol.go` | Sony frame format, commands, and parsing of replies |
-| `buds.go` | The same for Galaxy Buds, plus their session start-up |
-| `headsets.go` | Desktop controller registry, saved connections and per-headset commands |
-| `broadcast.go` | Broadcast subgroup plans, member reports, group holds and the source grace period |
-| `playback*.go` | Capture and per-device routing, and WASAPI, Core Audio and PipeWire-Pulse adapters |
-| `stream.go` | Group audio between computers: codecs, LAN TLS streams, Bluetooth audio frames and resampling |
-| `mixer.go` | Per-device gain, delay, clock drift compensation and saved routing choices |
-| `headset.go` | Connection loop, keepalive, reconnect, playback lock and ACK/sequence handling |
-| `call_output*.go` | Hands-free lock lifecycle, Windows shared output and macOS input |
-| `sync*.go` | Bluetooth group pairing, platform listeners, shared headset state and command forwarding |
-| `policy.go` | Saved headset and source blocks, automatic disconnection of blocked sources |
-| `models.js` | Offline headset and earbud geometry, rendering and rotation controls |
-| `transport_*.go` | Bluetooth RFCOMM per OS: BlueZ sockets, Winsock, IOBluetooth |
-| `main.go` | Local HTTP server on a random loopback port (DNS-rebinding and CSRF guards) |
-| `android/`, `bridge_android.c` | Android app, BluetoothSocket bridge, APK packaging and emulator smoke test |
-| `gui_*.go` | Native window and tray icon per OS (WebView2, WKWebView, WebKitGTK), and the single-instance lock |
-| `dashboard.html` | The UI, embedded into the binary; `/?tray` is the tray popup's compact layout |
+| `cmd/audiomux/protocol.go` | Sony frame format, commands, and parsing of replies |
+| `cmd/audiomux/buds.go` | The same for Galaxy Buds, plus their session start-up |
+| `cmd/audiomux/headsets.go` | Desktop controller registry, saved connections and per-headset commands |
+| `cmd/audiomux/broadcast.go` | Broadcast subgroup plans, member reports, group holds and the source grace period |
+| `cmd/audiomux/playback*.go` | Capture and per-device routing, and WASAPI, Core Audio and PipeWire-Pulse adapters |
+| `cmd/audiomux/stream.go` | Group audio between computers: codecs, LAN TLS streams, Bluetooth audio frames and resampling |
+| `cmd/audiomux/mixer.go` | Per-device gain, delay, clock drift compensation and saved routing choices |
+| `cmd/audiomux/headset.go` | Connection loop, keepalive, reconnect, playback lock and ACK/sequence handling |
+| `cmd/audiomux/call_output*.go` | Hands-free lock lifecycle, Windows shared output and macOS input |
+| `cmd/audiomux/sync*.go` | Bluetooth group pairing, platform listeners, shared headset state and command forwarding |
+| `cmd/audiomux/policy.go` | Saved headset and source blocks, automatic disconnection of blocked sources |
+| `cmd/audiomux/transport_*.go` | Bluetooth RFCOMM per OS: BlueZ sockets, Winsock, IOBluetooth |
+| `cmd/audiomux/main.go` | Local HTTP server on a random loopback port (DNS-rebinding and CSRF guards) |
+| `cmd/audiomux/gui_*.go` | Native window and tray icon per OS (WebView2, WKWebView, WebKitGTK), and the single-instance lock |
+| `android/`, `cmd/audiomux/bridge_android.c` | Android app, BluetoothSocket bridge, APK packaging and emulator smoke test |
+| `web/dashboard.html` | The UI, embedded into the binary; `/?tray` is the tray popup's compact layout |
+| `web/models.js` | Offline headset and earbud geometry, rendering and rotation controls |
 | `packaging/`, `assets/` | Installer script, Info.plist, .desktop entry, icons. `assets/icon.svg` is the master: the dashboard serves it, Android's adaptive icon redraws it, and `icon.png`, `.ico` and `.icns` are renders of it |
+| `scripts/` | Playback and dashboard test harnesses |
+| `build.sh`, `.github/workflows/` | Desktop packaging and CI |
 
 ## Status
 

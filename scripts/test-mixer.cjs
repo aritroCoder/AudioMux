@@ -44,8 +44,8 @@ const state = {
 async function respond(route) {
   const req = route.request();
   const path = new URL(req.url()).pathname;
-  if (path === "/") return route.fulfill({ path: "dashboard.html" });
-  if (path === "/models.js") return route.fulfill({ path: "models.js" });
+  if (path === "/") return route.fulfill({ path: "web/dashboard.html" });
+  if (path === "/models.js") return route.fulfill({ path: "web/models.js" });
   if (path === "/icon.svg") return route.fulfill({ path: "assets/icon.svg" });
   if (path === "/api/paired") return route.fulfill({ json: paired });
   if (path === "/api/state") return route.fulfill({ json: state });

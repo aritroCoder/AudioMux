@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"audiomux/web"
 )
 
 func TestLockPreservesMultipointAndRecoversPlayback(t *testing.T) {
@@ -223,13 +225,13 @@ func TestRemoteLockPreservesControlChannel(t *testing.T) {
 
 func TestPreviewCoversSupportedBuds(t *testing.T) {
 	for _, model := range budsModels {
-		if !bytes.Contains(dashboard, []byte("<option>"+model.name+"</option>")) {
+		if !bytes.Contains(web.Dashboard, []byte("<option>"+model.name+"</option>")) {
 			t.Errorf("missing preview for %s", model.name)
 		}
 	}
 	w := httptest.NewRecorder()
 	handler(&Headset{}).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/models.js", nil))
-	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), models) || len(models) == 0 {
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), web.Models) || len(web.Models) == 0 {
 		t.Fatal("3D models were not embedded in the dashboard server")
 	}
 }

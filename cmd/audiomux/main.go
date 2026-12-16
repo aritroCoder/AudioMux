@@ -1,11 +1,10 @@
 // Command audiomux is AudioMux, a desktop app for Sony WH-CH720N (and similar) headsets and Galaxy Buds. Its UI is
-// dashboard.html, shown in a native window by the OS's own web view and talking to a tiny HTTP
+// web/dashboard.html, shown in a native window by the OS's own web view and talking to a tiny HTTP
 // server on 127.0.0.1.
 package main
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,20 +20,14 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+
+	"audiomux/assets"
+	"audiomux/web"
 )
 
 // appName is what people see; appID names files, processes, registry values and icons, so
 // changing it would orphan existing installs.
 const appName, appID = "AudioMux", "audiomux"
-
-//go:embed dashboard.html
-var dashboard []byte
-
-//go:embed models.js
-var models []byte
-
-//go:embed assets/icon.svg
-var icon []byte
 
 // The tray popup (dashboard.html?tray) asks for "show", "hide" or "quit" through here; the GUI's
 // main thread drains it.
@@ -214,15 +207,15 @@ func (g *headsetGroup) handler() http.Handler {
 		hs.mu.Lock()
 		theme := hs.theme
 		hs.mu.Unlock()
-		w.Write(bytes.Replace(dashboard, []byte(`data-appearance=""`), []byte(`data-appearance="`+theme+`"`), 1))
+		w.Write(bytes.Replace(web.Dashboard, []byte(`data-appearance=""`), []byte(`data-appearance="`+theme+`"`), 1))
 	})
 	mux.HandleFunc("GET /models.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Write(models)
+		w.Write(web.Models)
 	})
 	mux.HandleFunc("GET /icon.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Write(icon)
+		w.Write(assets.Icon)
 	})
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		b, err := g.snapshotJSON()

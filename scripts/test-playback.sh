@@ -18,7 +18,7 @@ until pactl info >/dev/null 2>&1; do
   if [ "$i" -ge 50 ];then cat "$dir/log"; exit 1;fi
   sleep 0.1
 done
-go test -count=1 -v -run '^TestPlaybackIsolated' .
+go test -count=1 -v -run '^TestPlaybackIsolated' ./cmd/audiomux
 if pactl list short sinks | grep -q audiomux; then
   echo "Virtual sink remained after Stop"
   exit 1

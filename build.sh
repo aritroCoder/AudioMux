@@ -11,13 +11,13 @@ cd "$(dirname "$0")"
 VERSION=0.0.1
 APP_VERSION=${RELEASE_TAG#v}
 
-rm -rf dist rsrc_windows_*.syso && mkdir -p dist/stage
-trap 'rm -rf dist/stage rsrc_windows_*.syso' EXIT
-go-winres simply --arch amd64,arm64 --icon assets/icon.png --manifest gui --product-name AudioMux \
+rm -rf dist cmd/audiomux/rsrc_windows_*.syso && mkdir -p dist/stage
+trap 'rm -rf dist/stage cmd/audiomux/rsrc_windows_*.syso' EXIT
+go-winres simply --arch amd64,arm64 --out cmd/audiomux/rsrc --icon assets/icon.png --manifest gui --product-name AudioMux \
   --file-description AudioMux --product-version "$VERSION" --file-version "$VERSION" --original-filename audiomux.exe
 
 build() { # os arch extra-ldflags output
-  CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION:-dev} $3" -o "$4" .
+  CGO_ENABLED=0 GOOS=$1 GOARCH=$2 go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION:-dev} $3" -o "$4" ./cmd/audiomux
 }
 
 for arch in amd64 arm64; do

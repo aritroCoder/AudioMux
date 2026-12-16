@@ -18,7 +18,7 @@ for arch in arm64 amd64; do
     mkdir -p "android/app/src/main/jniLibs/$abi"
     CGO_ENABLED=1 GOOS=android GOARCH=$arch CC="$ndk/$target-clang" \
         go build -buildmode=c-shared -trimpath -ldflags="-s -w -X main.version=${app_version:-dev} -extldflags=-Wl,-z,max-page-size=16384" \
-        -o "android/app/src/main/jniLibs/$abi/libaudiomux.so" .
+        -o "android/app/src/main/jniLibs/$abi/libaudiomux.so" ./cmd/audiomux
     rm "android/app/src/main/jniLibs/$abi/libaudiomux.h"
 done
 
