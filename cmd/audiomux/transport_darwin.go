@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -27,9 +28,14 @@ var (
 	drainMain     uintptr
 	delegateClass objc.Class
 	macLinks      sync.Map // delegate ID -> *macLink
+	macClosing    sync.Map // delegate ID -> *macLink that macOS hasn't reported closed yet
 	macPages      sync.Map // address -> chan int32 for a pending baseband connection
 	pageDelegate  objc.ID  // main thread only, never released
+	// RFCOMM channels and published services bluetoothd hasn't finished tearing down.
+	macBusy atomic.Int32
 )
+
+const closeTimeout = 3 * time.Second
 
 func init() {
 	const fw = "/System/Library/Frameworks/"
@@ -59,6 +65,7 @@ func init() {
 		{Cmd: sel("incoming:channel:"), Fn: incomingChannel},
 		{Cmd: sel("rfcommChannelOpenComplete:status:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, status int32) {
 			if l := linkFor(self); l != nil {
+				l.down = status != 0
 				select { // the main thread must never block; nobody reads after dial times out
 				case l.opened <- status:
 				default:
@@ -72,7 +79,10 @@ func init() {
 		}},
 		{Cmd: sel("rfcommChannelClosed:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if l := linkFor(self); l != nil {
+				l.down = true
 				l.deliver(nil, true)
+			} else if l, ok := macClosing.Load(self); ok {
+				go post(l.(*macLink).release) // not from inside the channel's own callback
 			}
 		}},
 		{Cmd: sel("connectionComplete:status:"), Fn: func(_ objc.ID, _ objc.SEL, dev objc.ID, status int32) {
@@ -166,6 +176,7 @@ func osLinkUp(address string) (up bool) {
 
 type macLink struct {
 	channel, delegate objc.ID // only touched on the main thread
+	down              bool    // macOS reported the channel closed; main thread only
 	opened            chan int32
 
 	mu     sync.Mutex
@@ -244,15 +255,40 @@ func (l *macLink) Close() error {
 	poke(l.signal)
 	if !already {
 		go post(func() {
-			l.channel.Send(sel("setDelegate:"), objc.ID(0))
-			l.channel.Send(sel("closeChannel"))
 			macLinks.Delete(l.delegate)
-			l.channel.Send(sel("release"))
-			l.delegate.Send(sel("release"))
-			l.channel = 0
+			if l.down {
+				l.release()
+				return
+			}
+			// Keep the delegate until macOS confirms, so quitting can wait for the disconnect.
+			macClosing.Store(l.delegate, l)
+			l.channel.Send(sel("closeChannel"))
+			time.AfterFunc(closeTimeout, func() { post(l.release) })
 		})
 	}
 	return nil
+}
+
+// Main thread only.
+func (l *macLink) release() {
+	if l.channel == 0 {
+		return
+	}
+	macClosing.Delete(l.delegate)
+	l.channel.Send(sel("setDelegate:"), objc.ID(0))
+	l.channel.Send(sel("release"))
+	l.delegate.Send(sel("release"))
+	l.channel = 0
+	macBusy.Add(-1)
+}
+
+// bluetoothd finishes closing a channel, and unpublishing the service it came in
+// on, only while this process is still connected to it. Quitting sooner leaves that
+// RFCOMM channel stuck, refusing every member until bluetoothd restarts.
+func settleLinks() {
+	for deadline := time.Now().Add(closeTimeout); macBusy.Load() > 0 && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // IOBluetooth silently drops an RFCOMM open to a device without an ACL link.
@@ -389,5 +425,6 @@ func (l *macLink) open(address string, uuid [16]byte) error {
 		return fmt.Errorf("could not open RFCOMM channel (0x%x)", uint32(st))
 	}
 	l.channel = channel.Send(sel("retain"))
+	macBusy.Add(1)
 	return nil
 }

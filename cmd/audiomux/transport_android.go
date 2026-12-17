@@ -98,6 +98,8 @@ func pairedDevices() ([]pairedDevice, error) {
 // still allows selecting a playback device explicitly from the headset's list.
 func localAddress() string { return "" }
 
+func settleLinks() {}
+
 func osLinkUp(address string) bool {
 	b, err := androidCall(6, 0, []byte(address))
 	return err == nil && string(b) == "true"

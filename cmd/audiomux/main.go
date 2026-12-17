@@ -171,13 +171,13 @@ func main() {
 	}
 	hs := desktopHeadsets(cfg)
 	hs.startGroups()
-	prepareShutdown = hs.shutdown
+	prepareShutdown = func() { hs.shutdown(); settleLinks() } // off the main thread, which settling needs
 	defer hs.shutdown()
 	stopping := make(chan os.Signal, 1)
 	signal.Notify(stopping, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-stopping
-		hs.shutdown()
+		prepareShutdown()
 		os.Exit(0)
 	}()
 

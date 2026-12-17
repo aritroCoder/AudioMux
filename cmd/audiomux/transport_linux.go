@@ -128,6 +128,9 @@ func localAddress() string {
 	return ""
 }
 
+// The kernel closes RFCOMM sockets when the process exits.
+func settleLinks() {}
+
 // osLinkUp reports whether BlueZ has a Bluetooth connection to the device.
 func osLinkUp(address string) bool {
 	return strings.Contains(bluetoothctl("info", address), "Connected: yes")

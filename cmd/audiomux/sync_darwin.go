@@ -21,6 +21,7 @@ func incomingChannel(self objc.ID, _ objc.SEL, _ objc.ID, channel objc.ID) {
 		return
 	}
 	l := &macLink{channel: channel.Send(sel("retain")), delegate: objc.ID(delegateClass).Send(sel("new")), opened: make(chan int32, 1), signal: make(chan struct{}, 1)}
+	macBusy.Add(1)
 	macLinks.Store(l.delegate, l)
 	if objc.Send[int32](channel, sel("setDelegate:"), l.delegate) != 0 {
 		l.Close()
@@ -55,6 +56,7 @@ func syncRecord() objc.ID {
 }
 
 func listenSync(ctx context.Context, accept func(io.ReadWriteCloser)) error {
+	macBusy.Add(1) // before checking ctx, so a shutdown that saw zero sees this canceled
 	var record, delegate, notification objc.ID
 	cleanup := func() {
 		macListeners.Delete(delegate)
@@ -63,9 +65,13 @@ func listenSync(ctx context.Context, accept func(io.ReadWriteCloser)) error {
 		record.Send(sel("removeServiceRecord"))
 		record.Send(sel("release"))
 		delegate.Send(sel("release"))
+		macBusy.Add(-1)
 	}
 	// Registration and cleanup are queued in order, even if AppKit stalls.
 	defer func() { post(cleanup) }()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	daemon := bluetoothDaemon()
 	if err := onMain(func() {
 		record = syncRecord().Send(sel("retain"))

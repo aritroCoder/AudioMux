@@ -33,6 +33,9 @@ var (
 	procDeviceInfo = bthprops.NewProc("BluetoothGetDeviceInfo")
 )
 
+// Windows closes Bluetooth sockets when the process exits.
+func settleLinks() {}
+
 // localAddress is this computer's Bluetooth address, or "" if there's no radio or it's off.
 func localAddress() string {
 	if procFindRadio.Find() != nil {
