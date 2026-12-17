@@ -175,6 +175,7 @@ jobs:
     needs: [linux, windows, macos, android]
     runs-on: ubuntu-24.04
     permissions: { contents: write }
+    concurrency: { group: 'release-${{ github.ref }}', cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: build.sh, sparse-checkout-cone-mode: false }
@@ -191,19 +192,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          missing=$(printf '%s\n' windows=${{ needs.windows.result }} macos=${{ needs.macos.result }} \
+            android=${{ needs.android.result }} | grep -v '=success$' | paste -sd, - | sed 's/,/, /g')
+          [ -z "$missing" ] || echo "::warning::Publishing without: $missing"
           if [ "${{ github.ref_type }}" = tag ]; then tag="${{ github.ref_name }}"; title="$tag"; flags=""
             case $tag in *-*) flags=--prerelease;; esac
           else
+            # a slow run (e.g. one stuck waiting for a macOS runner) must not replace a newer commit's build
+            head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+            [ "$head" = "${{ github.sha }}" ] || { echo "::notice::main moved on to $head; not replacing latest"; exit 0; }
             tag=latest; title="Latest build"; flags=--prerelease
             gh release delete latest --yes --cleanup-tag || true   # replace the previous build
             gh api -X DELETE "repos/$GH_REPO/git/refs/tags/latest" || true   # else create reuses the old commit
           fi
-          if [ "$tag" != latest ] && gh release view "$tag" > /dev/null 2>&1; then   # made on github.com first
+          if [ "$tag" != latest ] && gh release view "$tag" > /dev/null 2>&1; then   # made on github.com first, or a re-run
             gh release upload "$tag" audiomux* --clobber
+            notes=$(gh release view "$tag" --json body --jq .body | grep -v '^⚠️ Missing from this build:' || true)
           else
             gh release create "$tag" audiomux* --title "$title" --target "${{ github.sha }}" $flags \
               --notes "Built from ${{ github.sha }}. The Windows installer is unsigned (SmartScreen: More info → Run anyway); the Mac app is ad-hoc signed, not notarized (see the README's platform notes)."
+            notes=$(gh release view "$tag" --json body --jq .body)
           fi
+          [ -z "$missing" ] || notes=$(printf '%s\n\n⚠️ Missing from this build: %s (its job did not succeed; re-run it to add the files).' "$notes" "$missing")
+          gh release edit "$tag" --notes "$notes"
       - name: Keep only the two newest stable and the two newest prerelease (-suffix) releases
         if: github.ref_type == 'tag'
         env:
